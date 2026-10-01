@@ -58,6 +58,10 @@ async def security_headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    # Yerel tek kullanıcılı uygulama: tarayıcının eski arayüz dosyalarını
+    # önbellekten yükleyip bozuk görünmesini engelle.
+    if request.url.path == "/" or request.url.path.startswith("/static"):
+        response.headers["Cache-Control"] = "no-store, must-revalidate"
     return response
 
 

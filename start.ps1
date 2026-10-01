@@ -39,23 +39,15 @@ function Test-PortInUse {
     }
 }
 
-function Open-AppBrowser {
-    param([string]$Chrome, [string]$Url)
-    if ($Chrome) {
-        Start-Process -FilePath $Chrome -ArgumentList $Url
-    }
-    else {
-        Start-Process $Url
-    }
-}
-
 $ChromePath = Get-ChromePath
 
-# Sunucu zaten calisiyorsa tekrar baslatmaya calismadan tarayiciyi ac.
-if (Test-PortInUse -Port $AppPort) {
-    Write-Host "Uygulama zaten calisiyor. Tarayici aciliyor..." -ForegroundColor Green
-    Open-AppBrowser -Chrome $ChromePath -Url $AppUrl
-    exit 0
+# Onceki calisan sunucu varsa durdur; boylece guncellenen kod her zaman devreye girer.
+$existing = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like "*uvicorn*app.main:app*" }
+if ($existing) {
+    Write-Host "Onceki sunucu durduruluyor..." -ForegroundColor Yellow
+    foreach ($proc in $existing) { Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 20 -and (Test-PortInUse -Port $AppPort); $i++) { Start-Sleep -Milliseconds 250 }
 }
 
 if (-not (Test-Path $VenvPython)) {

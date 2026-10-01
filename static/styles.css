@@ -314,7 +314,6 @@ h1 em {
 .batch-card {
   width: min(920px, 100%);
   margin: 0 auto 24px;
-  padding: 20px;
 }
 
 .batch-head {
@@ -323,8 +322,13 @@ h1 em {
   gap: 16px;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .22);
+  backdrop-filter: blur(18px);
 }
 
 .batch-title h2 { margin: 8px 0 0; font-size: 22px; }
@@ -332,29 +336,35 @@ h1 em {
 .batch-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin: 18px 0 0;
+  gap: 12px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Her bağlantı ayrı bir blok */
 .batch-item {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) auto;
-  gap: 14px;
+  grid-template-columns: 168px minmax(0, 1fr) auto;
+  gap: 16px;
   align-items: center;
-  padding: 12px;
+  padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, .025);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, .2);
+  backdrop-filter: blur(14px);
+  transition: border-color .2s, transform .2s;
 }
+
+.batch-item:hover { border-color: rgba(255, 255, 255, .18); transform: translateY(-1px); }
 
 .item-thumb {
   position: relative;
   overflow: hidden;
-  width: 132px;
-  height: 74px;
-  border-radius: 10px;
+  width: 168px;
+  height: 94px;
+  border-radius: 11px;
   background: #080807;
 }
 
@@ -378,9 +388,10 @@ h1 em {
 
 .item-title {
   display: -webkit-box;
-  margin: 0 0 4px;
+  margin: 0 0 5px;
   overflow: hidden;
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 700;
   line-height: 1.3;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -393,12 +404,12 @@ h1 em {
   word-break: break-all;
 }
 
-.item-uploader { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.item-uploader { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .item-uploader:empty { display: none; }
 
 .item-track {
   overflow: hidden;
-  height: 5px;
+  height: 6px;
   border-radius: 99px;
   background: rgba(255, 255, 255, .08);
 }
@@ -411,7 +422,7 @@ h1 em {
   transition: width .4s ease;
 }
 
-.item-status { margin-top: 7px; color: var(--muted); font-size: 12px; word-break: break-word; }
+.item-status { margin-top: 8px; color: var(--muted); font-size: 12px; word-break: break-word; }
 .item-status:empty { display: none; }
 .item-status.error { color: var(--accent); }
 .item-status.ok { color: var(--lime); }

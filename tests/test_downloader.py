@@ -106,6 +106,56 @@ def test_file_path_falls_back_to_disk_when_name_missing(tmp_path: Path):
     assert manager.file_path("job4") == (folder / "late.mp3").resolve()
 
 
+def test_detect_js_runtimes(monkeypatch):
+    import app.downloader as downloader
+
+    monkeypatch.setattr(
+        downloader.shutil,
+        "which",
+        lambda name: "/usr/bin/node" if name == "node" else None,
+    )
+    assert downloader.detect_js_runtimes() == {"node": {}}
+
+
+def test_detect_js_runtimes_none(monkeypatch):
+    import app.downloader as downloader
+
+    monkeypatch.setattr(downloader.shutil, "which", lambda name: None)
+    assert downloader.detect_js_runtimes() == {}
+
+
+def test_apply_js_runtimes_sets_option(monkeypatch):
+    import app.downloader as downloader
+
+    monkeypatch.setattr(
+        downloader.shutil,
+        "which",
+        lambda name: "/usr/bin/deno" if name == "deno" else None,
+    )
+    options = {}
+    downloader.apply_js_runtimes(options)
+    assert options["js_runtimes"] == {"deno": {}}
+
+
+def test_apply_js_runtimes_skipped_when_unavailable(monkeypatch):
+    import app.downloader as downloader
+
+    monkeypatch.setattr(downloader.shutil, "which", lambda name: None)
+    options = {}
+    downloader.apply_js_runtimes(options)
+    assert "js_runtimes" not in options
+
+
+def test_apply_player_clients_sets_option():
+    import app.downloader as downloader
+
+    options = {}
+    downloader.apply_player_clients(options)
+    assert options["extractor_args"]["youtube"]["player_client"] == list(
+        downloader.YOUTUBE_PLAYER_CLIENTS
+    )
+
+
 def test_home_page_has_security_headers():
     client = TestClient(app)
     response = client.get("/")

@@ -14,7 +14,21 @@ Klasördeki `baslat.bat` dosyasına çift tıklayın.
 ```
 
 Ardından tarayıcıdan `http://127.0.0.1:8000` adresini açın. İlk çalıştırmada gerekli
-Python paketleri otomatik kurulur. FFmpeg ayrıca kurulmak zorunda değildir.
+Python paketleri otomatik kurulur. FFmpeg ayrıca kurulmak zorunda değildir
+(`imageio-ffmpeg` ile birlikte gelir).
+
+## Gereksinimler
+
+YouTube indirmelerinin çoğu için bir **JavaScript çalışma zamanı** (Node.js veya Deno)
+gerekir. Bu olmadan yt-dlp imza doğrulamasını çözemez ve bazı videolar
+`HTTP Error 403: Forbidden` hatası verir. Uygulama sistemde bulunan çalışma
+zamanını (deno/node/bun/quickjs) otomatik algılar.
+
+Ayrıca uygulama, yt-dlp'nin bazı ağlarda 403 döndüren varsayılan istemcisi
+(`android_vr`) yerine güvenilir istemcileri (`android`, `web_embedded`, `mweb`)
+kullanacak şekilde yapılandırılmıştır.
+
+Node.js kurmak için: https://nodejs.org (LTS sürümü yeterlidir).
 
 ## Güvenlik tercihleri
 

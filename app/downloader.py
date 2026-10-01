@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 import uuid
 from dataclasses import asdict, dataclass
@@ -24,6 +25,42 @@ ALLOWED_HOSTS = {
 }
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 IGNORED_SUFFIXES = {".part", ".ytdl", ".temp"}
+
+# yt-dlp, YouTube'un imza/nsig doğrulamasını çözmek için bir JavaScript çalışma
+# zamanına ihtiyaç duyar ve varsayılan olarak yalnızca Deno'yu arar. Node gibi
+# başka bir çalışma zamanı etkinleştirilmezse bazı videoların indirme bağlantısı
+# 403 verir. Bu yüzden sistemde bulunan çalışma zamanlarını otomatik algılarız.
+JS_RUNTIME_EXECUTABLES: dict[str, tuple[str, ...]] = {
+    "deno": ("deno",),
+    "node": ("node", "nodejs"),
+    "bun": ("bun",),
+    "quickjs": ("qjs", "quickjs"),
+}
+
+# yt-dlp'nin varsayılan istemcisi (android_vr) bazı ağlarda video verisi
+# indirilirken 403 döndürebiliyor. Bu yüzden doğrudan medya indirmede güvenilir
+# olan istemcileri öncelik sırasıyla kullanırız.
+YOUTUBE_PLAYER_CLIENTS = ("android", "web_embedded", "mweb")
+
+
+def detect_js_runtimes() -> dict[str, dict[str, Any]]:
+    runtimes: dict[str, dict[str, Any]] = {}
+    for runtime, executables in JS_RUNTIME_EXECUTABLES.items():
+        if any(shutil.which(executable) for executable in executables):
+            runtimes[runtime] = {}
+    return runtimes
+
+
+def apply_js_runtimes(options: dict[str, Any]) -> None:
+    runtimes = detect_js_runtimes()
+    if runtimes:
+        options["js_runtimes"] = runtimes
+
+
+def apply_player_clients(options: dict[str, Any]) -> None:
+    extractor_args = options.setdefault("extractor_args", {})
+    youtube_args = extractor_args.setdefault("youtube", {})
+    youtube_args["player_client"] = list(YOUTUBE_PLAYER_CLIENTS)
 
 
 class DownloadError(RuntimeError):
@@ -69,6 +106,8 @@ def get_video_info(url: str) -> dict[str, Any]:
         "skip_download": True,
         "socket_timeout": 20,
     }
+    apply_js_runtimes(options)
+    apply_player_clients(options)
 
     cookies_path = PROJECT_ROOT / "cookies.txt"
     if cookies_path.is_file():
@@ -263,6 +302,8 @@ class DownloadManager:
             "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
             "progress_hooks": [lambda data: self._progress_hook(job.id, data)],
         }
+        apply_js_runtimes(options)
+        apply_player_clients(options)
 
         cookies_path = PROJECT_ROOT / "cookies.txt"
         if cookies_path.is_file():

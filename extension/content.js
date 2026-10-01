@@ -5,18 +5,35 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function getVideoId() {
+  const params = new URLSearchParams(location.search);
+  const v = params.get("v");
+  if (v) return v;
+  const match =
+    location.pathname.match(/^\/shorts\/([A-Za-z0-9_-]+)/) ||
+    location.pathname.match(/^\/live\/([A-Za-z0-9_-]+)/) ||
+    location.pathname.match(/^\/embed\/([A-Za-z0-9_-]+)/);
+  return match ? match[1] : null;
+}
+
 function getVideoUrl() {
-  const id = new URLSearchParams(location.search).get("v");
+  const id = getVideoId();
   return id ? `https://www.youtube.com/watch?v=${id}` : null;
 }
 
-function isWatchPage() {
-  return location.pathname === "/watch" && Boolean(getVideoUrl());
+function isVideoPage() {
+  if (!getVideoId()) return false;
+  return (
+    location.pathname === "/watch" ||
+    location.pathname.startsWith("/shorts/") ||
+    location.pathname.startsWith("/live/") ||
+    location.pathname.startsWith("/embed/")
+  );
 }
 
 function apiFetch(path, options = {}) {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: "api", path, options }, (response) => {
+    const onResponse = (response) => {
       if (chrome.runtime.lastError || !response) {
         reject(new Error("Yerel indiriciye ulasilamadi. baslat.bat calisiyor mu?"));
         return;
@@ -27,7 +44,12 @@ function apiFetch(path, options = {}) {
         return;
       }
       resolve(response.data);
-    });
+    };
+    try {
+      chrome.runtime.sendMessage({ type: "api", path, options }, onResponse);
+    } catch (error) {
+      reject(new Error("Yerel indiriciye ulasilamadi. baslat.bat calisiyor mu?"));
+    }
   });
 }
 
@@ -136,51 +158,108 @@ async function startDownload(button, kind, select, status) {
   }
 }
 
-function removePanels() {
-  document.querySelectorAll(".ytdl-panel").forEach((element) => element.remove());
+// --- Dayanıklı panel enjeksiyonu -----------------------------------------
+// Panel her zaman bir yere oturtulur: birden fazla konum denenir, olmazsa
+// sabit (floating) panel gösterilir. SPA gezinme olayları, DOM izleme ve
+// 1 saniyelik güvenlik döngüsüyle sürekli kontrol edilir.
+
+const ANCHOR_SELECTORS = [
+  "ytd-watch-metadata",
+  "#above-the-fold",
+  "#primary-inner",
+  "#columns #primary",
+  "ytd-watch-flexy #primary",
+  "#player",
+  "#secondary-inner",
+];
+
+let panel = null;
+
+function findAnchor() {
+  for (const selector of ANCHOR_SELECTORS) {
+    const element = document.querySelector(selector);
+    if (element) return element;
+  }
+  return null;
 }
 
-function inject() {
-  if (!isWatchPage()) {
-    removePanels();
-    return;
+function placePanel(anchor) {
+  if (!anchor) return false;
+  if (anchor.id === "primary-inner") {
+    if (panel.parentElement !== anchor || anchor.firstElementChild !== panel) {
+      anchor.insertBefore(panel, anchor.firstChild);
+    }
+  } else if (panel.previousElementSibling !== anchor) {
+    anchor.insertAdjacentElement("afterend", panel);
   }
-  if (document.querySelector(".ytdl-panel")) return;
+  panel.classList.remove("ytdl-floating");
+  return true;
+}
 
-  // Panel custom element'in (slot) içine değil, ondan sonraki normal
-  // kapsayıcıya eklenir; böylece her zaman görünür olur.
-  const metadata = document.querySelector("ytd-watch-metadata");
-  if (metadata) {
-    metadata.insertAdjacentElement("afterend", buildPanel());
-    console.log("[Yerel İndirici] panel eklendi (ytd-watch-metadata)");
-    return;
-  }
-  const above = document.querySelector("#above-the-fold");
-  if (above) {
-    above.insertAdjacentElement("afterend", buildPanel());
-    console.log("[Yerel İndirici] panel eklendi (#above-the-fold)");
-    return;
-  }
-  const primary = document.querySelector("#primary-inner");
-  if (primary) {
-    primary.insertBefore(buildPanel(), primary.firstChild);
-    console.log("[Yerel İndirici] panel eklendi (#primary-inner)");
+function ensurePanel() {
+  try {
+    if (!isVideoPage()) {
+      if (panel && panel.isConnected) panel.remove();
+      return;
+    }
+    if (!panel || !panel.isConnected) {
+      panel = buildPanel();
+      console.log("[Yerel İndirici] panel hazır:", location.href);
+    }
+    if (placePanel(findAnchor())) return;
+    if (document.body && panel.parentElement !== document.body) {
+      document.body.appendChild(panel);
+    }
+    panel.classList.add("ytdl-floating");
+  } catch (error) {
+    // Sessizce yut; sonraki denemede tekrar çalışır.
   }
 }
 
-let scheduled = false;
-function scheduleInject() {
-  if (scheduled) return;
-  scheduled = true;
-  setTimeout(() => {
-    scheduled = false;
-    inject();
-  }, 400);
+let debounceTimer = null;
+function scheduleEnsure() {
+  if (debounceTimer) return;
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    ensurePanel();
+  }, 200);
 }
 
-const observer = new MutationObserver(scheduleInject);
+// 1) DOM değişikliklerini izle
+const observer = new MutationObserver(scheduleEnsure);
 observer.observe(document.documentElement, { childList: true, subtree: true });
-window.addEventListener("yt-navigate-finish", scheduleInject);
-window.addEventListener("popstate", scheduleInject);
-scheduleInject();
+
+// 2) YouTube SPA gezinme olayları
+[
+  "yt-navigate-start",
+  "yt-navigate-finish",
+  "yt-page-data-updated",
+  "yt-player-updated",
+  "yt-action",
+  "popstate",
+  "hashchange",
+  "resize",
+  "focus",
+].forEach((eventName) => window.addEventListener(eventName, scheduleEnsure));
+
+document.addEventListener("visibilitychange", scheduleEnsure);
+
+// 3) history.pushState / replaceState çağrılarını da izle
+["pushState", "replaceState"].forEach((method) => {
+  const original = history[method];
+  history[method] = function patched(...args) {
+    const result = original.apply(this, args);
+    scheduleEnsure();
+    return result;
+  };
+});
+
+// 4) Güvenlik ağı: her saniye kontrol et
+setInterval(ensurePanel, 1000);
+
+// 5) Hazır olma anları
+document.addEventListener("DOMContentLoaded", ensurePanel);
+window.addEventListener("load", ensurePanel);
+ensurePanel();
+
 

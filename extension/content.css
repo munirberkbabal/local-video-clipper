@@ -46,3 +46,15 @@
 .ytdl-status { font-size: 12px; opacity: .9; }
 .ytdl-status.ok { color: #d5ff58; }
 .ytdl-status.error { color: #ff8a80; }
+
+/* Hiçbir konum bulunamazsa panel ekranın sağ altında sabit gösterilir. */
+.ytdl-panel.ytdl-floating {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, .55);
+}
+

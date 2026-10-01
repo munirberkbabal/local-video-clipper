@@ -50,6 +50,62 @@ def test_manager_cannot_escape_download_directory(tmp_path: Path):
     assert manager.file_path("job") is None
 
 
+def test_completed_jobs_survive_manager_restart(tmp_path: Path):
+    manager = DownloadManager(tmp_path)
+    folder = tmp_path / "job1"
+    folder.mkdir()
+    (folder / "song [abc].mp3").write_bytes(b"audio")
+    manager._jobs["job1"] = Job(id="job1", kind="audio")
+    manager._update("job1", status="downloading")
+    manager._update("job1", status="complete", progress=100.0, filename="song [abc].mp3")
+
+    restarted = DownloadManager(tmp_path)
+
+    job = restarted.get("job1")
+    assert job is not None
+    assert job.status == "complete"
+    assert restarted.file_path("job1") == (folder / "song [abc].mp3").resolve()
+
+
+def test_incomplete_job_with_file_is_recovered_on_restart(tmp_path: Path):
+    manager = DownloadManager(tmp_path)
+    folder = tmp_path / "job2"
+    folder.mkdir()
+    (folder / "song.mp3").write_bytes(b"audio")
+    manager._jobs["job2"] = Job(id="job2", kind="audio")
+    manager._update("job2", status="downloading", progress=42.0)
+
+    restarted = DownloadManager(tmp_path)
+
+    job = restarted.get("job2")
+    assert job is not None
+    assert job.status == "complete"
+    assert restarted.file_path("job2") is not None
+
+
+def test_incomplete_job_without_file_becomes_error_on_restart(tmp_path: Path):
+    manager = DownloadManager(tmp_path)
+    manager._jobs["job3"] = Job(id="job3", kind="audio")
+    manager._update("job3", status="downloading", progress=10.0)
+
+    restarted = DownloadManager(tmp_path)
+
+    job = restarted.get("job3")
+    assert job is not None
+    assert job.status == "error"
+    assert restarted.file_path("job3") is None
+
+
+def test_file_path_falls_back_to_disk_when_name_missing(tmp_path: Path):
+    manager = DownloadManager(tmp_path)
+    folder = tmp_path / "job4"
+    folder.mkdir()
+    (folder / "late.mp3").write_bytes(b"audio")
+    manager._jobs["job4"] = Job(id="job4", kind="audio", status="complete")
+
+    assert manager.file_path("job4") == (folder / "late.mp3").resolve()
+
+
 def test_home_page_has_security_headers():
     client = TestClient(app)
     response = client.get("/")

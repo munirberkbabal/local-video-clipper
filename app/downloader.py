@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from dataclasses import asdict, dataclass
@@ -125,6 +126,8 @@ class DownloadManager:
         self.download_root.mkdir(parents=True, exist_ok=True)
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
+        self._state_file = self.download_root / "jobs.json"
+        self._load_jobs()
 
     def create(self, url: str, kind: DownloadKind) -> Job:
         safe_url = validate_youtube_url(url)
@@ -134,6 +137,7 @@ class DownloadManager:
         job = Job(id=uuid.uuid4().hex, kind=kind)
         with self._lock:
             self._jobs[job.id] = job
+        self._persist()
         threading.Thread(target=self._run, args=(job.id, safe_url), daemon=True).start()
         return job
 
@@ -141,20 +145,91 @@ class DownloadManager:
         with self._lock:
             return self._jobs.get(job_id)
 
+    def _job_dir(self, job_id: str) -> Path | None:
+        folder = (self.download_root / job_id).resolve()
+        if folder.parent != self.download_root or not folder.is_dir():
+            return None
+        return folder
+
+    def _find_file(self, job_id: str) -> Path | None:
+        folder = self._job_dir(job_id)
+        if not folder:
+            return None
+        candidates = [
+            path
+            for path in folder.iterdir()
+            if path.is_file() and path.suffix.lower() not in IGNORED_SUFFIXES
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda path: path.stat().st_size)
+
     def file_path(self, job_id: str) -> Path | None:
         job = self.get(job_id)
-        if not job or job.status != "complete" or not job.filename:
+        if not job or job.status != "complete":
             return None
-        candidate = (self.download_root / job.id / job.filename).resolve()
-        if candidate.parent != (self.download_root / job.id).resolve() or not candidate.is_file():
-            return None
-        return candidate
+        if job.filename:
+            candidate = (self.download_root / job.id / job.filename).resolve()
+            folder = self._job_dir(job.id)
+            if folder and candidate.parent == folder and candidate.is_file():
+                return candidate
+        # Görev kaydı eksik olsa bile diskteki hazır dosyayı bul.
+        return self._find_file(job.id)
 
     def _update(self, job_id: str, **changes: Any) -> None:
+        status_changed = False
         with self._lock:
-            job = self._jobs[job_id]
+            job = self._jobs.get(job_id)
+            if job is None:
+                return
+            previous_status = job.status
             for key, value in changes.items():
                 setattr(job, key, value)
+            status_changed = job.status != previous_status
+        if status_changed:
+            self._persist()
+
+    def _persist(self) -> None:
+        with self._lock:
+            payload = {"jobs": [asdict(job) for job in self._jobs.values()]}
+        temp_file = self._state_file.with_name(self._state_file.name + ".tmp")
+        try:
+            temp_file.write_text(
+                json.dumps(payload, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            temp_file.replace(self._state_file)
+        except OSError:
+            pass
+
+    def _load_jobs(self) -> None:
+        if not self._state_file.is_file():
+            return
+        try:
+            payload = json.loads(self._state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+
+        fields = set(Job.__dataclass_fields__)
+        for raw in payload.get("jobs", []):
+            if not isinstance(raw, dict) or "id" not in raw:
+                continue
+            data = {key: value for key, value in raw.items() if key in fields}
+            try:
+                job = Job(**data)
+            except TypeError:
+                continue
+            if job.status not in ("complete", "error"):
+                existing = self._find_file(job.id)
+                if existing:
+                    job.status = "complete"
+                    job.progress = 100.0
+                    job.filename = existing.name
+                    job.error = ""
+                else:
+                    job.status = "error"
+                    job.error = "Sunucu yeniden başlatıldı; indirme tamamlanamadı."
+            self._jobs[job.id] = job
 
     def _progress_hook(self, job_id: str, data: dict[str, Any]) -> None:
         status = data.get("status")

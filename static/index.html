@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11110f">
+  <title>YouTube Medya İndirici</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Ana sayfa">
+        <span class="brand-mark"><span></span></span>
+        <span>Yerel İndirici</span>
+      </a>
+      <span class="local-pill"><i></i> Yalnızca bu bilgisayarda</span>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow">MP3 + MP4 · 1080P'YE KADAR</div>
+      <h1>Bağlantıyı bırak.<br><em>Gerisini biz halledelim.</em></h1>
+      <p class="lead">İzinli YouTube içeriklerini sade, hızlı ve güvenli biçimde indir.</p>
+
+      <form id="lookup-form" class="lookup-card">
+        <label for="url">YouTube bağlantısı</label>
+        <div class="input-row">
+          <input id="url" name="url" type="url" required autocomplete="url"
+                 placeholder="https://www.youtube.com/watch?v=..." aria-describedby="form-note">
+          <button id="lookup-button" type="submit">
+            <span>Videoyu bul</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+        <div id="form-note" class="form-note">
+          <span>Oynatma listeleri ve canlı yayınlar da çözümlenebilir.</span>
+          <span class="terms">Yalnızca indirme izniniz olan içerikleri kullanın.</span>
+        </div>
+      </form>
+    </section>
+
+    <section id="result" class="result-card hidden" aria-live="polite">
+      <div class="thumbnail-wrap">
+        <img id="thumbnail" alt="" referrerpolicy="no-referrer">
+        <span id="duration" class="duration"></span>
+      </div>
+      <div class="video-details">
+        <span class="result-label">İNDİRMEYE HAZIR</span>
+        <h2 id="title"></h2>
+        <p id="uploader"></p>
+        <div class="actions">
+          <button class="download-button audio" data-kind="audio" type="button">
+            <span class="button-icon">♫</span>
+            <span><strong>MP3 indir</strong><small>192 kbps ses</small></span>
+          </button>
+          <button class="download-button video" data-kind="video" type="button">
+            <span class="button-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            </span>
+            <span><strong>MP4 indir</strong><small>1080p'ye kadar</small></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="progress-card" class="progress-card hidden" aria-live="polite">
+      <div class="progress-copy">
+        <span id="status-label">İndiriliyor</span>
+        <strong id="progress-value">0%</strong>
+      </div>
+      <div class="progress-track"><div id="progress-bar"></div></div>
+      <p id="progress-detail">Dosyanız hazırlanıyor...</p>
+      <a id="file-link" class="file-link hidden" href="#">Dosyayı bilgisayara kaydet</a>
+    </section>
+
+    <section class="features">
+      <article>
+        <span class="feature-number">01</span>
+        <h3>Bilgisayarında kalır</h3>
+        <p>Uygulama yerel çalışır. Bağlantıların başka bir sunucuya gönderilmez.</p>
+      </article>
+      <article>
+        <span class="feature-number">02</span>
+        <h3>Temiz dönüşüm</h3>
+        <p>MP3 dönüşümü ve MP4 birleştirme güncel FFmpeg paketiyle yapılır.</p>
+      </article>
+      <article>
+        <span class="feature-number">03</span>
+        <h3>Sınırsız İndirme</h3>
+        <p>YouTube videolarını süre veya boyut sınırlaması olmadan indirebilirsiniz.</p>
+      </article>
+    </section>
+  </main>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

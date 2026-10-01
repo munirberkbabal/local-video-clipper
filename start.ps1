@@ -1,6 +1,62 @@
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $VenvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+$AppUrl = "http://127.0.0.1:8000"
+$AppPort = 8000
+
+function Get-ChromePath {
+    $candidates = @()
+    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles "Google\Chrome\Application\chrome.exe") }
+    if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} "Google\Chrome\Application\chrome.exe") }
+    if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA "Google\Chrome\Application\chrome.exe") }
+    foreach ($Key in @(
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe",
+            "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
+        )) {
+        try {
+            $Entry = (Get-ItemProperty -Path $Key -ErrorAction Stop).'(default)'
+            if ($Entry) { $candidates += $Entry }
+        }
+        catch { }
+    }
+    foreach ($Candidate in $candidates) {
+        if ($Candidate -and (Test-Path $Candidate)) { return $Candidate }
+    }
+    return $null
+}
+
+function Test-PortInUse {
+    param([int]$Port)
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $client.Connect("127.0.0.1", $Port)
+        $client.Close()
+        return $true
+    }
+    catch {
+        $client.Dispose()
+        return $false
+    }
+}
+
+function Open-AppBrowser {
+    param([string]$Chrome, [string]$Url)
+    if ($Chrome) {
+        Start-Process -FilePath $Chrome -ArgumentList $Url
+    }
+    else {
+        Start-Process $Url
+    }
+}
+
+$ChromePath = Get-ChromePath
+
+# Sunucu zaten calisiyorsa tekrar baslatmaya calismadan tarayiciyi ac.
+if (Test-PortInUse -Port $AppPort) {
+    Write-Host "Uygulama zaten calisiyor. Tarayici aciliyor..." -ForegroundColor Green
+    Open-AppBrowser -Chrome $ChromePath -Url $AppUrl
+    exit 0
+}
 
 if (-not (Test-Path $VenvPython)) {
     Write-Host "Ilk kurulum yapiliyor..."
@@ -21,5 +77,30 @@ else {
     Write-Host "JavaScript calisma zamani bulundu: $JsRuntime" -ForegroundColor Green
 }
 
-& $VenvPython -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# Sunucu ayaga kalkinca tarayiciyi (tercihen Chrome) otomatik ac.
+Start-Job -ScriptBlock {
+    param($Url, $Port, $Chrome)
+    for ($i = 0; $i -lt 240; $i++) {
+        $client = New-Object System.Net.Sockets.TcpClient
+        try {
+            $client.Connect("127.0.0.1", $Port)
+            $client.Close()
+            break
+        }
+        catch {
+            $client.Dispose()
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    if ($Chrome) {
+        Start-Process -FilePath $Chrome -ArgumentList $Url
+    }
+    else {
+        Start-Process $Url
+    }
+} -ArgumentList $AppUrl, $AppPort, $ChromePath | Out-Null
+
+& $VenvPython -m uvicorn app.main:app --host 127.0.0.1 --port $AppPort
+
+
 

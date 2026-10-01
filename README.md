@@ -6,7 +6,8 @@ indirmenizi sağlayan yerel web uygulaması.
 ## Başlatma
 
 **Kolay Yöntem (Tek Tıkla Çalıştırma):**
-Klasördeki `baslat.bat` dosyasına çift tıklayın.
+Klasördeki `baslat.bat` dosyasına çift tıklayın. Sunucu ayağa kalkınca Chrome
+(kuruluysa) otomatik olarak açılır.
 
 **PowerShell ile:**
 ```powershell

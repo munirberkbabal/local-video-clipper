@@ -42,6 +42,10 @@ JS_RUNTIME_EXECUTABLES: dict[str, tuple[str, ...]] = {
 # olan istemcileri öncelik sırasıyla kullanırız.
 YOUTUBE_PLAYER_CLIENTS = ("android", "web_embedded", "mweb")
 
+# Aynı anda çalışacak en fazla indirme sayısı. Toplu indirmede YouTube'u aşırı
+# yüklememek ve 403 almamak için diğer görevler kuyrukta bekler.
+MAX_CONCURRENT_DOWNLOADS = 3
+
 
 def detect_js_runtimes() -> dict[str, dict[str, Any]]:
     runtimes: dict[str, dict[str, Any]] = {}
@@ -165,6 +169,7 @@ class DownloadManager:
         self.download_root.mkdir(parents=True, exist_ok=True)
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
+        self._semaphore = threading.Semaphore(MAX_CONCURRENT_DOWNLOADS)
         self._state_file = self.download_root / "jobs.json"
         self._load_jobs()
 
@@ -276,15 +281,18 @@ class DownloadManager:
             downloaded = int(data.get("downloaded_bytes") or 0)
             total = int(data.get("total_bytes") or data.get("total_bytes_estimate") or 0)
             progress = min(99.0, downloaded * 100 / total) if total else 0.0
-            self._update(
-                job_id,
-                status="downloading",
-                progress=round(progress, 1),
-                downloaded_bytes=downloaded,
-                total_bytes=total,
-                speed=data.get("speed"),
-                eta=data.get("eta"),
-            )
+            changes: dict[str, Any] = {
+                "status": "downloading",
+                "progress": round(progress, 1),
+                "downloaded_bytes": downloaded,
+                "total_bytes": total,
+                "speed": data.get("speed"),
+                "eta": data.get("eta"),
+            }
+            title = (data.get("info_dict") or {}).get("title")
+            if title:
+                changes["title"] = str(title)
+            self._update(job_id, **changes)
         elif status == "finished":
             self._update(job_id, status="processing", progress=99.0)
 
@@ -342,31 +350,32 @@ class DownloadManager:
         target_dir.mkdir(parents=True, exist_ok=True)
 
         try:
-            self._update(job_id, status="downloading")
-            with yt_dlp.YoutubeDL(self._options(job, target_dir)) as ydl:
-                info = ydl.extract_info(url, download=True)
-            
-            # If a playlist, get the first entry's info for title
-            if info and info.get("_type") == "playlist":
-                entries = list(info.get("entries", []))
-                if entries and entries[0]:
-                    info = entries[0]
+            with self._semaphore:
+                self._update(job_id, status="downloading")
+                with yt_dlp.YoutubeDL(self._options(job, target_dir)) as ydl:
+                    info = ydl.extract_info(url, download=True)
 
-            candidates = [
-                path
-                for path in target_dir.iterdir()
-                if path.is_file() and path.suffix.lower() not in IGNORED_SUFFIXES
-            ]
-            if not candidates:
-                raise DownloadError("İndirilen dosya bulunamadı.")
-            result = max(candidates, key=lambda path: path.stat().st_size)
-            self._update(
-                job_id,
-                status="complete",
-                progress=100.0,
-                title=str(info.get("title") or ""),
-                filename=result.name,
-            )
+                # If a playlist, get the first entry's info for title
+                if info and info.get("_type") == "playlist":
+                    entries = list(info.get("entries", []))
+                    if entries and entries[0]:
+                        info = entries[0]
+
+                candidates = [
+                    path
+                    for path in target_dir.iterdir()
+                    if path.is_file() and path.suffix.lower() not in IGNORED_SUFFIXES
+                ]
+                if not candidates:
+                    raise DownloadError("İndirilen dosya bulunamadı.")
+                result = max(candidates, key=lambda path: path.stat().st_size)
+                self._update(
+                    job_id,
+                    status="complete",
+                    progress=100.0,
+                    title=str(info.get("title") or ""),
+                    filename=result.name,
+                )
         except (DownloadError, yt_dlp.utils.DownloadError) as exc:
             self._update(job_id, status="error", error=_clean_error_message(exc))
         except Exception as exc:

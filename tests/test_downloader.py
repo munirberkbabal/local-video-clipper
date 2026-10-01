@@ -156,6 +156,47 @@ def test_apply_player_clients_sets_option():
     )
 
 
+def test_batch_rejects_empty_list():
+    client = TestClient(app)
+    response = client.post("/api/batch", json={"urls": [], "kind": "audio"})
+    assert response.status_code == 422
+
+
+def test_batch_rejects_more_than_ten():
+    client = TestClient(app)
+    urls = [f"https://youtu.be/abc{i}" for i in range(11)]
+    response = client.post("/api/batch", json={"urls": urls, "kind": "audio"})
+    assert response.status_code == 422
+
+
+def test_batch_rejects_non_youtube_url():
+    client = TestClient(app)
+    response = client.post("/api/batch", json={"urls": ["https://example.com/v"], "kind": "audio"})
+    assert response.status_code == 400
+
+
+def test_batch_accepts_up_to_ten(monkeypatch):
+    import app.main as main
+
+    created = []
+
+    def fake_create(url, kind):
+        job = Job(id=f"job{len(created)}", kind=kind)
+        created.append((url, kind))
+        return job
+
+    monkeypatch.setattr(main.manager, "create", fake_create)
+    client = TestClient(main.app)
+    urls = [f"https://youtu.be/abc{i}" for i in range(10)]
+    response = client.post("/api/batch", json={"urls": urls, "kind": "audio"})
+
+    assert response.status_code == 202
+    body = response.json()
+    assert len(body["jobs"]) == 10
+    assert [entry[0] for entry in created] == urls
+    assert all(entry[1] == "audio" for entry in created)
+
+
 def test_home_page_has_security_headers():
     client = TestClient(app)
     response = client.get("/")

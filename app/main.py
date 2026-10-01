@@ -9,10 +9,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.downloader import DownloadError, DownloadManager, get_video_info
+from app.downloader import (
+    DownloadError,
+    DownloadManager,
+    get_video_info,
+    validate_youtube_url,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+MAX_BATCH_SIZE = 10
 manager = DownloadManager(BASE_DIR / "downloads")
 
 app = FastAPI(
@@ -33,6 +39,11 @@ class UrlRequest(BaseModel):
 
 
 class DownloadRequest(UrlRequest):
+    kind: Literal["audio", "video"]
+
+
+class BatchRequest(BaseModel):
+    urls: list[str] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
     kind: Literal["audio", "video"]
 
 
@@ -70,6 +81,17 @@ def start_download(payload: DownloadRequest) -> dict:
         return job.public()
     except DownloadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/batch", status_code=202)
+def start_batch(payload: BatchRequest) -> dict:
+    for url in payload.urls:
+        try:
+            validate_youtube_url(url)
+        except DownloadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    jobs = [manager.create(url, payload.kind) for url in payload.urls]
+    return {"jobs": [job.public() for job in jobs]}
 
 
 @app.get("/api/jobs/{job_id}")

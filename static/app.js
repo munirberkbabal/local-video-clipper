@@ -1,118 +1,212 @@
-const form = document.querySelector("#lookup-form");
-const urlInput = document.querySelector("#url");
-const lookupButton = document.querySelector("#lookup-button");
-const result = document.querySelector("#result");
-const progressCard = document.querySelector("#progress-card");
-const progressBar = document.querySelector("#progress-bar");
-const progressValue = document.querySelector("#progress-value");
-const progressDetail = document.querySelector("#progress-detail");
-const statusLabel = document.querySelector("#status-label");
-const fileLink = document.querySelector("#file-link");
-let currentUrl = "";
-let pollTimer = null;
+const MAX_LINKS = 10;
 
-function showError(message) {
-  progressCard.classList.remove("hidden");
-  progressCard.classList.add("shake");
-  statusLabel.textContent = "Bir sorun oluştu";
-  progressDetail.textContent = message;
-  progressBar.style.width = "0%";
-  progressValue.textContent = "!";
-  fileLink.classList.add("hidden");
-  setTimeout(() => progressCard.classList.remove("shake"), 400);
-}
+const form = document.querySelector("#lookup-form");
+const urlsInput = document.querySelector("#urls");
+const batch = document.querySelector("#batch");
+const batchTitle = document.querySelector("#batch-title");
+const batchList = document.querySelector("#batch-list");
+const formMessage = document.querySelector("#form-message");
+
+let items = [];
+let pollTimer = null;
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
     ...options,
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
   });
-  const data = await response.json();
+  let data = {};
+  try {
+    data = await response.json();
+  } catch (error) {
+    data = {};
+  }
   if (!response.ok) throw new Error(data.detail || "İşlem tamamlanamadı.");
   return data;
 }
 
-form.addEventListener("submit", async (event) => {
+function parseUrls(raw) {
+  const seen = new Set();
+  const list = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const value = line.trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    list.push(value);
+  }
+  return list;
+}
+
+function setMessage(text, isError = false) {
+  formMessage.textContent = text || "Bağlantıları satır satır yapıştırın. Oynatma listeleri ilk videoya indirgenir.";
+  formMessage.classList.toggle("error", Boolean(isError));
+}
+
+function setButtonsEnabled(enabled) {
+  document.querySelectorAll(".download-button").forEach((button) => {
+    button.disabled = !enabled;
+  });
+}
+
+function buildItem(url) {
+  const li = document.createElement("li");
+  li.className = "batch-item";
+
+  const thumb = document.createElement("div");
+  thumb.className = "item-thumb";
+  const img = document.createElement("img");
+  img.alt = "";
+  img.referrerPolicy = "no-referrer";
+  const duration = document.createElement("span");
+  duration.className = "item-duration";
+  thumb.append(img, duration);
+
+  const body = document.createElement("div");
+  body.className = "item-body";
+  const title = document.createElement("h3");
+  title.className = "item-title is-url";
+  title.textContent = url;
+  const uploader = document.createElement("p");
+  uploader.className = "item-uploader";
+  const track = document.createElement("div");
+  track.className = "item-track hidden";
+  const bar = document.createElement("div");
+  bar.className = "item-bar";
+  track.append(bar);
+  const status = document.createElement("div");
+  status.className = "item-status";
+  body.append(title, uploader, track, status);
+
+  const side = document.createElement("div");
+  side.className = "item-side";
+  const link = document.createElement("a");
+  link.className = "file-link hidden";
+  link.textContent = "Kaydet";
+  side.append(link);
+
+  li.append(thumb, body, side);
+
+  return { url, li, img, duration, title, uploader, track, bar, status, link, jobId: null, done: false };
+}
+
+function setStatus(item, text, tone) {
+  item.status.textContent = text || "";
+  item.status.classList.remove("error", "ok");
+  if (tone) item.status.classList.add(tone);
+}
+
+function updateItem(item, job) {
+  if (job.title) {
+    item.title.textContent = job.title;
+    item.title.classList.remove("is-url");
+  }
+
+  const progress = Math.round(job.progress || 0);
+  if (job.status === "queued") {
+    item.track.classList.add("hidden");
+    setStatus(item, "Sırada bekliyor...");
+  } else if (job.status === "downloading") {
+    item.track.classList.remove("hidden");
+    item.bar.style.width = `${progress}%`;
+    const eta = job.eta ? ` · ~${job.eta} sn` : "";
+    setStatus(item, `İndiriliyor · %${progress}${eta}`);
+  } else if (job.status === "processing") {
+    item.track.classList.remove("hidden");
+    item.bar.style.width = "99%";
+    setStatus(item, job.kind === "audio" ? "MP3'e dönüştürülüyor..." : "Video ve ses birleştiriliyor...");
+  } else if (job.status === "complete") {
+    item.done = true;
+    item.track.classList.remove("hidden");
+    item.bar.style.width = "100%";
+    setStatus(item, job.filename || "Dosya hazır", "ok");
+    item.link.href = `/api/jobs/${job.id}/file`;
+    item.link.classList.remove("hidden");
+  } else if (job.status === "error") {
+    item.done = true;
+    item.track.classList.add("hidden");
+    setStatus(item, job.error || "İndirilemedi.", "error");
+  }
+}
+
+form.addEventListener("submit", (event) => {
   event.preventDefault();
   clearTimeout(pollTimer);
-  currentUrl = urlInput.value.trim();
-  lookupButton.disabled = true;
-  lookupButton.querySelector("span").textContent = "Aranıyor...";
-  result.classList.add("hidden");
-  progressCard.classList.add("hidden");
 
-  try {
-    const info = await api("/api/info", {
-      method: "POST",
-      body: JSON.stringify({ url: currentUrl }),
-    });
-    document.querySelector("#thumbnail").src = info.thumbnail;
-    document.querySelector("#thumbnail").alt = `${info.title} küçük resmi`;
-    document.querySelector("#duration").textContent = info.duration_text;
-    document.querySelector("#title").textContent = info.title;
-    document.querySelector("#uploader").textContent = info.uploader;
-    result.classList.remove("hidden");
-    result.scrollIntoView({ behavior: "smooth", block: "center" });
-  } catch (error) {
-    showError(error.message);
-  } finally {
-    lookupButton.disabled = false;
-    lookupButton.querySelector("span").textContent = "Videoyu bul";
+  const urls = parseUrls(urlsInput.value);
+  if (urls.length === 0) {
+    setMessage("En az bir YouTube bağlantısı girin.", true);
+    return;
   }
+  if (urls.length > MAX_LINKS) {
+    setMessage(`En fazla ${MAX_LINKS} bağlantı girebilirsiniz (şu an ${urls.length}).`, true);
+    return;
+  }
+
+  setMessage("");
+  batchList.innerHTML = "";
+  items = urls.map((url) => {
+    const item = buildItem(url);
+    batchList.appendChild(item.li);
+    return item;
+  });
+
+  batchTitle.textContent = `${items.length} bağlantı`;
+  batch.classList.remove("hidden");
+  setButtonsEnabled(true);
+  batch.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 document.querySelectorAll(".download-button").forEach((button) => {
-  button.addEventListener("click", async () => {
-    document.querySelectorAll(".download-button").forEach((item) => item.disabled = true);
-    fileLink.classList.add("hidden");
-    progressCard.classList.remove("hidden");
-    statusLabel.textContent = "İndirme hazırlanıyor";
-    progressDetail.textContent = "Video kaynağına bağlanılıyor...";
-    progressBar.style.width = "0%";
-    progressValue.textContent = "0%";
-    try {
-      const job = await api("/api/download", {
-        method: "POST",
-        body: JSON.stringify({ url: currentUrl, kind: button.dataset.kind }),
-      });
-      poll(job.id);
-    } catch (error) {
-      showError(error.message);
-      document.querySelectorAll(".download-button").forEach((item) => item.disabled = false);
-    }
-  });
+  button.addEventListener("click", () => startBatch(button.dataset.kind));
 });
 
-async function poll(jobId) {
-  try {
-    const job = await api(`/api/jobs/${jobId}`);
-    const progress = Math.round(job.progress || 0);
-    progressBar.style.width = `${progress}%`;
-    progressValue.textContent = `${progress}%`;
+async function startBatch(kind) {
+  if (items.length === 0) return;
+  clearTimeout(pollTimer);
+  setButtonsEnabled(false);
+  items.forEach((item) => {
+    item.jobId = null;
+    item.done = false;
+    item.link.classList.add("hidden");
+    item.track.classList.add("hidden");
+    item.bar.style.width = "0%";
+    setStatus(item, "Başlatılıyor...");
+  });
 
-    if (job.status === "processing") {
-      statusLabel.textContent = "Dosya işleniyor";
-      progressDetail.textContent = job.kind === "audio"
-        ? "Ses MP3 biçimine dönüştürülüyor..."
-        : "Video ve ses birleştiriliyor...";
-    } else if (job.status === "downloading") {
-      statusLabel.textContent = "İndiriliyor";
-      progressDetail.textContent = job.eta ? `Yaklaşık ${job.eta} saniye kaldı` : "Dosyanız indiriliyor...";
-    } else if (job.status === "complete") {
-      statusLabel.textContent = "Dosyanız hazır";
-      progressDetail.textContent = job.filename;
-      fileLink.href = `/api/jobs/${job.id}/file`;
-      fileLink.classList.remove("hidden");
-      document.querySelectorAll(".download-button").forEach((item) => item.disabled = false);
-      return;
-    } else if (job.status === "error") {
-      showError(job.error);
-      document.querySelectorAll(".download-button").forEach((item) => item.disabled = false);
-      return;
-    }
-    pollTimer = setTimeout(() => poll(jobId), 700);
+  try {
+    const data = await api("/api/batch", {
+      method: "POST",
+      body: JSON.stringify({ urls: items.map((item) => item.url), kind }),
+    });
+    data.jobs.forEach((job, index) => {
+      const item = items[index];
+      if (!item) return;
+      item.jobId = job.id;
+      setStatus(item, "Sırada bekliyor...");
+    });
+    pollAll();
   } catch (error) {
-    showError(error.message);
-    document.querySelectorAll(".download-button").forEach((item) => item.disabled = false);
+    setMessage(error.message, true);
+    setButtonsEnabled(true);
   }
+}
+
+async function pollAll() {
+  const pending = items.filter((item) => item.jobId && !item.done);
+  if (pending.length === 0) {
+    setButtonsEnabled(true);
+    return;
+  }
+  await Promise.all(
+    pending.map(async (item) => {
+      try {
+        const job = await api(`/api/jobs/${item.jobId}`);
+        updateItem(item, job);
+      } catch (error) {
+        item.done = true;
+        setStatus(item, error.message, "error");
+      }
+    })
+  );
+  pollTimer = setTimeout(pollAll, 800);
 }

@@ -20,59 +20,47 @@
     </header>
 
     <section class="hero">
-      <div class="eyebrow">MP3 + MP4 · 1080P'YE KADAR</div>
-      <h1>Bağlantıyı bırak.<br><em>Gerisini biz halledelim.</em></h1>
-      <p class="lead">İzinli YouTube içeriklerini sade, hızlı ve güvenli biçimde indir.</p>
+      <div class="eyebrow">MP3 + MP4 · 1080P'YE KADAR · TOPLU İNDİRME</div>
+      <h1>Bağlantıları bırak.<br><em>Gerisini biz halledelim.</em></h1>
+      <p class="lead">İzinli YouTube içeriklerini tek tek ya da en fazla 10 bağlantıyı toplu indir.</p>
 
       <form id="lookup-form" class="lookup-card">
-        <label for="url">YouTube bağlantısı</label>
+        <label for="urls">YouTube bağlantıları <small>her satıra bir bağlantı · en fazla 10</small></label>
+        <textarea id="urls" rows="4" spellcheck="false" autocomplete="off" aria-describedby="form-note"
+                  placeholder="https://www.youtube.com/watch?v=...&#10;https://youtu.be/...&#10;https://music.youtube.com/watch?v=..."></textarea>
         <div class="input-row">
-          <input id="url" name="url" type="url" required autocomplete="url"
-                 placeholder="https://www.youtube.com/watch?v=..." aria-describedby="form-note">
           <button id="lookup-button" type="submit">
-            <span>Videoyu bul</span>
+            <span>Bağlantıları listele</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
           </button>
         </div>
         <div id="form-note" class="form-note">
-          <span>Oynatma listeleri ve canlı yayınlar da çözümlenebilir.</span>
+          <span id="form-message">Bağlantıları satır satır yapıştırın. Oynatma listeleri ilk videoya indirgenir.</span>
           <span class="terms">Yalnızca indirme izniniz olan içerikleri kullanın.</span>
         </div>
       </form>
     </section>
 
-    <section id="result" class="result-card hidden" aria-live="polite">
-      <div class="thumbnail-wrap">
-        <img id="thumbnail" alt="" referrerpolicy="no-referrer">
-        <span id="duration" class="duration"></span>
-      </div>
-      <div class="video-details">
-        <span class="result-label">İNDİRMEYE HAZIR</span>
-        <h2 id="title"></h2>
-        <p id="uploader"></p>
+    <section id="batch" class="batch-card hidden" aria-live="polite">
+      <div class="batch-head">
+        <div class="batch-title">
+          <span class="result-label">İNDİRMEYE HAZIR</span>
+          <h2 id="batch-title">0 bağlantı</h2>
+        </div>
         <div class="actions">
           <button class="download-button audio" data-kind="audio" type="button">
             <span class="button-icon">♫</span>
-            <span><strong>MP3 indir</strong><small>192 kbps ses</small></span>
+            <span><strong>Tümünü MP3 indir</strong><small>192 kbps ses</small></span>
           </button>
           <button class="download-button video" data-kind="video" type="button">
             <span class="button-icon">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
             </span>
-            <span><strong>MP4 indir</strong><small>1080p'ye kadar</small></span>
+            <span><strong>Tümünü MP4 indir</strong><small>1080p'ye kadar</small></span>
           </button>
         </div>
       </div>
-    </section>
-
-    <section id="progress-card" class="progress-card hidden" aria-live="polite">
-      <div class="progress-copy">
-        <span id="status-label">İndiriliyor</span>
-        <strong id="progress-value">0%</strong>
-      </div>
-      <div class="progress-track"><div id="progress-bar"></div></div>
-      <p id="progress-detail">Dosyanız hazırlanıyor...</p>
-      <a id="file-link" class="file-link hidden" href="#">Dosyayı bilgisayara kaydet</a>
+      <ol id="batch-list" class="batch-list"></ol>
     </section>
 
     <section class="features">
@@ -88,11 +76,12 @@
       </article>
       <article>
         <span class="feature-number">03</span>
-        <h3>Sınırsız İndirme</h3>
-        <p>YouTube videolarını süre veya boyut sınırlaması olmadan indirebilirsiniz.</p>
+        <h3>10'a kadar toplu</h3>
+        <p>Aynı anda en fazla 10 bağlantı sıraya alınır; üçer üçer indirilir.</p>
       </article>
     </section>
   </main>
   <script src="/static/app.js" defer></script>
 </body>
 </html>
+

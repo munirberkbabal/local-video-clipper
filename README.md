@@ -1,7 +1,8 @@
 # YouTube Medya İndirici
 
 Yalnızca indirme izniniz olan veya size ait YouTube içeriklerini MP3 ya da MP4 olarak
-indirmenizi sağlayan yerel web uygulaması.
+indirmenizi sağlayan yerel web uygulaması. Aynı anda **en fazla 10 bağlantıyı**
+toplu olarak sıraya alabilirsiniz.
 
 ## Başlatma
 

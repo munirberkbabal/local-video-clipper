@@ -136,18 +136,36 @@ async function startDownload(button, kind, select, status) {
   }
 }
 
+function removePanels() {
+  document.querySelectorAll(".ytdl-panel").forEach((element) => element.remove());
+}
+
 function inject() {
   if (!isWatchPage()) {
-    document.querySelectorAll(".ytdl-panel").forEach((element) => element.remove());
+    removePanels();
     return;
   }
   if (document.querySelector(".ytdl-panel")) return;
-  const container =
-    document.querySelector("ytd-watch-metadata") ||
-    document.querySelector("#above-the-fold") ||
-    document.querySelector("#primary-inner");
-  if (!container) return;
-  container.appendChild(buildPanel());
+
+  // Panel custom element'in (slot) içine değil, ondan sonraki normal
+  // kapsayıcıya eklenir; böylece her zaman görünür olur.
+  const metadata = document.querySelector("ytd-watch-metadata");
+  if (metadata) {
+    metadata.insertAdjacentElement("afterend", buildPanel());
+    console.log("[Yerel İndirici] panel eklendi (ytd-watch-metadata)");
+    return;
+  }
+  const above = document.querySelector("#above-the-fold");
+  if (above) {
+    above.insertAdjacentElement("afterend", buildPanel());
+    console.log("[Yerel İndirici] panel eklendi (#above-the-fold)");
+    return;
+  }
+  const primary = document.querySelector("#primary-inner");
+  if (primary) {
+    primary.insertBefore(buildPanel(), primary.firstChild);
+    console.log("[Yerel İndirici] panel eklendi (#primary-inner)");
+  }
 }
 
 let scheduled = false;

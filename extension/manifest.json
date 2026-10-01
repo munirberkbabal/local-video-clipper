@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Yerel YouTube İndirici",
+  "version": "1.0.0",
+  "description": "YouTube video sayfalarina MP3/MP4 indirme butonlari ekler. Bilgisayarinizdaki yerel indirici uygulamasi ile calisir.",
+  "host_permissions": ["http://127.0.0.1:8000/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

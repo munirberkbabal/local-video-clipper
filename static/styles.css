@@ -306,6 +306,84 @@ h1 em {
   font-weight: 500;
 }
 
+.form-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.form-head label { margin: 0; }
+
+.ghost-button {
+  padding: 8px 12px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .05);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+}
+
+.ghost-button:hover:not(:disabled) { border-color: rgba(255, 255, 255, .25); background: rgba(255, 255, 255, .09); }
+.ghost-button:disabled { cursor: not-allowed; opacity: .45; }
+
+.url-rows { display: flex; flex-direction: column; gap: 10px; }
+.url-row { display: flex; gap: 8px; }
+
+.url-input {
+  min-width: 0;
+  flex: 1;
+  padding: 14px 16px;
+  color: var(--ink);
+  outline: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, .22);
+  transition: border-color .2s, box-shadow .2s;
+}
+
+.url-input::placeholder { color: #6f6f6a; }
+
+.url-input:focus {
+  border-color: rgba(213, 255, 88, .5);
+  box-shadow: 0 0 0 3px rgba(213, 255, 88, .08);
+}
+
+.url-remove {
+  width: 46px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, .22);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .2s, border-color .2s;
+}
+
+.url-remove:hover { color: var(--accent); border-color: rgba(255, 89, 77, .5); }
+
+.quality-group { display: flex; align-items: center; gap: 8px; }
+
+.quality-group select {
+  padding: 10px 12px;
+  color: var(--ink);
+  outline: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, .3);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.quality-group select:focus { border-color: rgba(213, 255, 88, .5); }
+
 .input-row { margin-top: 12px; }
 .input-row button { min-height: 46px; }
 
@@ -467,5 +545,8 @@ h1 em {
   .batch-item { grid-template-columns: 1fr; }
   .item-thumb { width: 100%; height: 170px; }
   .item-side { justify-content: flex-start; }
+  .quality-group { width: 100%; }
+  .quality-group select { flex: 1; }
+  .quality-group .download-button { flex: 2; }
   .features { grid-template-columns: 1fr; }
 }

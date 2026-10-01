@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -31,6 +32,20 @@ app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=["127.0.0.1", "localhost", "testserver"],
 )
+# YouTube sayfalarına eklenen tarayıcı eklentisinin yerel sunucuya erişebilmesi
+# için yalnızca YouTube kaynaklarına izin verilir.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://www.youtube.com",
+        "https://youtube.com",
+        "https://m.youtube.com",
+        "https://music.youtube.com",
+        "https://www.youtube-nocookie.com",
+    ],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -40,11 +55,13 @@ class UrlRequest(BaseModel):
 
 class DownloadRequest(UrlRequest):
     kind: Literal["audio", "video"]
+    quality: str | None = None
 
 
 class BatchRequest(BaseModel):
     urls: list[str] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
     kind: Literal["audio", "video"]
+    quality: str | None = None
 
 
 @app.middleware("http")
@@ -81,7 +98,7 @@ def video_info(payload: UrlRequest) -> dict:
 @app.post("/api/download", status_code=202)
 def start_download(payload: DownloadRequest) -> dict:
     try:
-        job = manager.create(payload.url, payload.kind)
+        job = manager.create(payload.url, payload.kind, payload.quality)
         return job.public()
     except DownloadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -94,7 +111,7 @@ def start_batch(payload: BatchRequest) -> dict:
             validate_youtube_url(url)
         except DownloadError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    jobs = [manager.create(url, payload.kind) for url in payload.urls]
+    jobs = [manager.create(url, payload.kind, payload.quality) for url in payload.urls]
     return {"jobs": [job.public() for job in jobs]}
 
 

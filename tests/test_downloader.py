@@ -180,21 +180,43 @@ def test_batch_accepts_up_to_ten(monkeypatch):
 
     created = []
 
-    def fake_create(url, kind):
-        job = Job(id=f"job{len(created)}", kind=kind)
-        created.append((url, kind))
+    def fake_create(url, kind, quality=None):
+        job = Job(id=f"job{len(created)}", kind=kind, quality=quality or "")
+        created.append((url, kind, quality))
         return job
 
     monkeypatch.setattr(main.manager, "create", fake_create)
     client = TestClient(main.app)
     urls = [f"https://youtu.be/abc{i}" for i in range(10)]
-    response = client.post("/api/batch", json={"urls": urls, "kind": "audio"})
+    response = client.post("/api/batch", json={"urls": urls, "kind": "audio", "quality": "320"})
 
     assert response.status_code == 202
     body = response.json()
     assert len(body["jobs"]) == 10
     assert [entry[0] for entry in created] == urls
     assert all(entry[1] == "audio" for entry in created)
+    assert all(entry[2] == "320" for entry in created)
+
+
+def test_normalize_quality():
+    from app.downloader import normalize_quality
+
+    assert normalize_quality("audio", None) == "192"
+    assert normalize_quality("audio", "320") == "320"
+    assert normalize_quality("audio", "999") == "192"
+    assert normalize_quality("video", None) == "1080"
+    assert normalize_quality("video", "720") == "720"
+    assert normalize_quality("video", "abc") == "1080"
+
+
+def test_cors_allows_youtube_origin():
+    client = TestClient(app)
+    response = client.post(
+        "/api/info",
+        json={"url": "https://example.com/video"},
+        headers={"Origin": "https://www.youtube.com"},
+    )
+    assert response.headers.get("access-control-allow-origin") == "https://www.youtube.com"
 
 
 def test_home_page_has_security_headers():

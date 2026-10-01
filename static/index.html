@@ -26,9 +26,11 @@
       <p class="lead">İzinli YouTube içeriklerini tek tek ya da en fazla 10 bağlantıyı toplu indir.</p>
 
       <form id="lookup-form" class="lookup-card">
-        <label for="urls">YouTube bağlantıları <small>her satıra bir bağlantı · en fazla 10</small></label>
-        <textarea id="urls" rows="4" spellcheck="false" autocomplete="off" aria-describedby="form-note"
-                  placeholder="https://www.youtube.com/watch?v=...&#10;https://youtu.be/...&#10;https://music.youtube.com/watch?v=..."></textarea>
+        <div class="form-head">
+          <label>YouTube bağlantıları <small>her bağlantı ayrı kutuya · en fazla 10</small></label>
+          <button id="add-url" class="ghost-button" type="button">+ Bağlantı ekle</button>
+        </div>
+        <div id="url-rows" class="url-rows"></div>
         <div class="input-row">
           <button id="lookup-button" type="submit">
             <span>Bağlantıları listele</span>
@@ -36,7 +38,7 @@
           </button>
         </div>
         <div id="form-note" class="form-note">
-          <span id="form-message">Bağlantıları satır satır yapıştırın. Oynatma listeleri ilk videoya indirgenir.</span>
+          <span id="form-message">Bağlantıları ayrı ayrı kutulara ekleyin. Oynatma listeleri ilk videoya indirgenir.</span>
           <span class="terms">Yalnızca indirme izniniz olan içerikleri kullanın.</span>
         </div>
       </form>
@@ -49,16 +51,31 @@
           <h2 id="batch-title">0 bağlantı</h2>
         </div>
         <div class="actions">
-          <button class="download-button audio" data-kind="audio" type="button">
-            <span class="button-icon">♫</span>
-            <span><strong>Tümünü MP3 indir</strong><small>192 kbps ses</small></span>
-          </button>
-          <button class="download-button video" data-kind="video" type="button">
-            <span class="button-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-            </span>
-            <span><strong>Tümünü MP4 indir</strong><small>1080p'ye kadar</small></span>
-          </button>
+          <div class="quality-group">
+            <select id="audio-quality" aria-label="MP3 kalitesi">
+              <option value="128">128 kbps</option>
+              <option value="192" selected>192 kbps</option>
+              <option value="320">320 kbps</option>
+            </select>
+            <button class="download-button audio" data-kind="audio" type="button">
+              <span class="button-icon">♫</span>
+              <span><strong>Tümünü MP3 indir</strong><small>Seçili kalitede</small></span>
+            </button>
+          </div>
+          <div class="quality-group">
+            <select id="video-quality" aria-label="MP4 kalitesi">
+              <option value="360">360p</option>
+              <option value="480">480p</option>
+              <option value="720">720p</option>
+              <option value="1080" selected>1080p</option>
+            </select>
+            <button class="download-button video" data-kind="video" type="button">
+              <span class="button-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+              </span>
+              <span><strong>Tümünü MP4 indir</strong><small>Seçili kalitede</small></span>
+            </button>
+          </div>
         </div>
       </div>
       <ol id="batch-list" class="batch-list"></ol>

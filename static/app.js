@@ -1,11 +1,14 @@
 const MAX_LINKS = 10;
 
 const form = document.querySelector("#lookup-form");
-const urlsInput = document.querySelector("#urls");
+const urlRows = document.querySelector("#url-rows");
+const addUrlButton = document.querySelector("#add-url");
 const batch = document.querySelector("#batch");
 const batchTitle = document.querySelector("#batch-title");
 const batchList = document.querySelector("#batch-list");
 const formMessage = document.querySelector("#form-message");
+const audioQuality = document.querySelector("#audio-quality");
+const videoQuality = document.querySelector("#video-quality");
 
 let items = [];
 let pollTimer = null;
@@ -25,15 +28,60 @@ async function api(path, options = {}) {
   return data;
 }
 
-function parseUrls(raw) {
+function countRows() {
+  return urlRows.querySelectorAll(".url-row").length;
+}
+
+function updateAddButton() {
+  addUrlButton.disabled = countRows() >= MAX_LINKS;
+}
+
+function addUrlRow(value = "") {
+  if (countRows() >= MAX_LINKS) return null;
+  const row = document.createElement("div");
+  row.className = "url-row";
+
+  const input = document.createElement("input");
+  input.type = "url";
+  input.className = "url-input";
+  input.placeholder = "https://www.youtube.com/watch?v=...";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = value;
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "url-remove";
+  remove.setAttribute("aria-label", "Bu bağlantıyı kaldır");
+  remove.textContent = "\u00d7";
+  remove.addEventListener("click", () => {
+    row.remove();
+    if (countRows() === 0) addUrlRow();
+    updateAddButton();
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  row.append(input, remove);
+  urlRows.appendChild(row);
+  updateAddButton();
+  return input;
+}
+
+function collectUrls() {
   const seen = new Set();
   const list = [];
-  for (const line of raw.split(/\r?\n/)) {
-    const value = line.trim();
-    if (!value || seen.has(value)) continue;
+  urlRows.querySelectorAll(".url-input").forEach((input) => {
+    const value = input.value.trim();
+    if (!value || seen.has(value)) return;
     seen.add(value);
     list.push(value);
-  }
+  });
   return list;
 }
 
@@ -132,7 +180,7 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   clearTimeout(pollTimer);
 
-  const urls = parseUrls(urlsInput.value);
+  const urls = collectUrls();
   if (urls.length === 0) {
     setMessage("En az bir YouTube bağlantısı girin.", true);
     return;
@@ -164,6 +212,7 @@ async function startBatch(kind) {
   if (items.length === 0) return;
   clearTimeout(pollTimer);
   setButtonsEnabled(false);
+  const quality = kind === "audio" ? audioQuality.value : videoQuality.value;
   items.forEach((item) => {
     item.jobId = null;
     item.done = false;
@@ -176,7 +225,7 @@ async function startBatch(kind) {
   try {
     const data = await api("/api/batch", {
       method: "POST",
-      body: JSON.stringify({ urls: items.map((item) => item.url), kind }),
+      body: JSON.stringify({ urls: items.map((item) => item.url), kind, quality }),
     });
     data.jobs.forEach((job, index) => {
       const item = items[index];
@@ -210,3 +259,9 @@ async function pollAll() {
   );
   pollTimer = setTimeout(pollAll, 800);
 }
+
+addUrlRow();
+addUrlButton.addEventListener("click", () => {
+  const input = addUrlRow();
+  if (input) input.focus();
+});

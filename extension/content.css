@@ -1,0 +1,48 @@
+.ytdl-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 12px;
+  background: rgba(28, 28, 28, .95);
+  color: #f1f1f1;
+  font-family: "Roboto", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.ytdl-label { font-weight: 700; opacity: .85; }
+.ytdl-group { display: flex; align-items: center; gap: 6px; }
+
+.ytdl-select {
+  padding: 6px 8px;
+  color: #f1f1f1;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .45);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ytdl-btn {
+  padding: 7px 14px;
+  color: #111;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter .2s, transform .2s;
+}
+
+.ytdl-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.ytdl-audio { background: #d5ff58; }
+.ytdl-video { background: #ff594d; color: #fff; }
+.ytdl-btn:disabled { opacity: .55; cursor: wait; }
+
+.ytdl-status { font-size: 12px; opacity: .9; }
+.ytdl-status.ok { color: #d5ff58; }
+.ytdl-status.error { color: #ff8a80; }

@@ -67,6 +67,19 @@ def apply_player_clients(options: dict[str, Any]) -> None:
     youtube_args["player_client"] = list(YOUTUBE_PLAYER_CLIENTS)
 
 
+AUDIO_QUALITIES = ("128", "192", "320")
+VIDEO_QUALITIES = ("360", "480", "720", "1080")
+DEFAULT_AUDIO_QUALITY = "192"
+DEFAULT_VIDEO_QUALITY = "1080"
+
+
+def normalize_quality(kind: DownloadKind, quality: str | None) -> str:
+    value = str(quality) if quality is not None else ""
+    if kind == "audio":
+        return value if value in AUDIO_QUALITIES else DEFAULT_AUDIO_QUALITY
+    return value if value in VIDEO_QUALITIES else DEFAULT_VIDEO_QUALITY
+
+
 class DownloadError(RuntimeError):
     pass
 
@@ -149,6 +162,7 @@ def get_video_info(url: str) -> dict[str, Any]:
 class Job:
     id: str
     kind: DownloadKind
+    quality: str = ""
     status: Literal["queued", "downloading", "processing", "complete", "error"] = "queued"
     progress: float = 0.0
     title: str = ""
@@ -173,12 +187,12 @@ class DownloadManager:
         self._state_file = self.download_root / "jobs.json"
         self._load_jobs()
 
-    def create(self, url: str, kind: DownloadKind) -> Job:
+    def create(self, url: str, kind: DownloadKind, quality: str | None = None) -> Job:
         safe_url = validate_youtube_url(url)
         if kind not in ("audio", "video"):
             raise DownloadError("Geçersiz indirme biçimi.")
 
-        job = Job(id=uuid.uuid4().hex, kind=kind)
+        job = Job(id=uuid.uuid4().hex, kind=kind, quality=normalize_quality(kind, quality))
         with self._lock:
             self._jobs[job.id] = job
         self._persist()
@@ -318,6 +332,7 @@ class DownloadManager:
             options["cookiefile"] = str(cookies_path)
 
         if job.kind == "audio":
+            audio_quality = job.quality or DEFAULT_AUDIO_QUALITY
             options.update(
                 {
                     "format": "bestaudio/best",
@@ -325,17 +340,18 @@ class DownloadManager:
                         {
                             "key": "FFmpegExtractAudio",
                             "preferredcodec": "mp3",
-                            "preferredquality": "192",
+                            "preferredquality": audio_quality,
                         }
                     ],
                 }
             )
         else:
+            height = job.quality or DEFAULT_VIDEO_QUALITY
             options.update(
                 {
                     "format": (
-                        "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
-                        "best[height<=1080][ext=mp4]/best[height<=1080]"
+                        f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
+                        f"best[height<={height}][ext=mp4]/best[height<={height}]"
                     ),
                     "merge_output_format": "mp4",
                 }

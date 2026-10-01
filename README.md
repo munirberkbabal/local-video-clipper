@@ -1,8 +1,9 @@
 # YouTube Medya İndirici
 
 Yalnızca indirme izniniz olan veya size ait YouTube içeriklerini MP3 ya da MP4 olarak
-indirmenizi sağlayan yerel web uygulaması. Aynı anda **en fazla 10 bağlantıyı**
-toplu olarak sıraya alabilirsiniz.
+indirmenizi sağlayan yerel web uygulaması. Her bağlantıyı ayrı bir kutuya ekleyip
+**en fazla 10 bağlantıyı** toplu indirebilirsiniz. MP3'te 128/192/320 kbps,
+MP4'te 360/480/720/1080p kalite seçenekleri sunulur.
 
 ## Başlatma
 
@@ -31,6 +32,21 @@ Ayrıca uygulama, yt-dlp'nin bazı ağlarda 403 döndüren varsayılan istemcisi
 kullanacak şekilde yapılandırılmıştır.
 
 Node.js kurmak için: https://nodejs.org (LTS sürümü yeterlidir).
+
+## Tarayıcı eklentisi (YouTube'dan tek tıkla indirme)
+
+`extension/` klasöründe bir Chrome eklentisi bulunur. Kurulduğunda YouTube video
+sayfalarında (izleme sayfası) **MP3 / MP4 + kalite seçimi** içeren bir indirme paneli
+görünür. Panel, bilgisayarınızda çalışan yerel sunucuya bağlanır.
+
+Kurulum (Chrome):
+1. Uygulamayı başlatın (`baslat.bat`).
+2. Chrome'da `chrome://extensions` adresini açın.
+3. Sağ üstte **Geliştirici modu**'nu açın.
+4. **Paketlenmemiş öğe yükle**'ye tıklayıp bu projedeki `extension` klasörünü seçin.
+5. Bir YouTube videosu açın; video başlığının altında "İndir: MP3 / MP4" paneli görünür.
+
+Not: Panelin çalışması için yerel uygulamanın (sunucunun) açık olması gerekir.
 
 ## Güvenlik tercihleri
 

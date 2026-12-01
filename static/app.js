@@ -28,15 +28,15 @@ async function api(path, options = {}) {
   }
   if (!response.ok) {
     const detail = Array.isArray(data.detail) ? data.detail.map((entry) => entry.msg).join(" ") : data.detail;
-    throw new Error(detail || "İşlem tamamlanamadı.");
+    throw new Error(detail || "Request failed.");
   }
   return data;
 }
 
-// --- Zaman yardımcıları -----------------------------------------------------
+// --- Time helpers -----------------------------------------------------------
 
-// "83", "83.5", "1:23", "1:02:03", "1:23,5" biçimlerini saniyeye çevirir.
-// Boş girdi için null, geçersiz girdi için NaN döner.
+// Parses "83", "83.5", "1:23", "1:02:03", "1:23,5" into seconds.
+// Returns null for empty input, NaN for invalid input.
 function parseTime(text) {
   const value = String(text || "").trim().replace(",", ".");
   if (!value) return null;
@@ -71,7 +71,7 @@ function videoIdFromUrl(url) {
   }
 }
 
-// --- Bağlantı satırları -------------------------------------------------------
+// --- URL input rows ---------------------------------------------------------
 
 function countRows() {
   return urlRows.querySelectorAll(".url-row").length;
@@ -97,7 +97,7 @@ function addUrlRow(value = "") {
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "url-remove";
-  remove.setAttribute("aria-label", "Bu bağlantıyı kaldır");
+  remove.setAttribute("aria-label", "Remove link");
   remove.textContent = "\u00d7";
   remove.addEventListener("click", () => {
     row.remove();
@@ -131,7 +131,7 @@ function collectUrls() {
 }
 
 function setMessage(text, isError = false) {
-  formMessage.textContent = text || "Bağlantıları satır satır yapıştırın. Oynatma listeleri ilk videoya indirgenir.";
+  formMessage.textContent = text || "Paste each link into its own field. Playlists resolve to the first video.";
   formMessage.classList.toggle("error", Boolean(isError));
 }
 
@@ -152,9 +152,9 @@ function el(tag, className, text) {
   return element;
 }
 
-// --- Yerel HTML5 video önizleyici -------------------------------------------
-// YouTube'un gömülü oynatıcısı (iframe) birçok müzik videosunda engellendiği
-// için önizleme yerel /api/preview akışından doğrudan HTML5 <video> ile yapılır.
+// --- Local HTML5 video preview player ---------------------------------------
+// Streams through local /api/preview (HTTP Range) so previewing works reliably
+// even for videos that disable third-party YouTube iframe embeds.
 
 function createPlayer(url, poster, handlers) {
   const video = document.createElement("video");
@@ -211,7 +211,7 @@ function createPlayer(url, poster, handlers) {
   return player;
 }
 
-// --- Liste öğesi ve kesit düzenleyici ----------------------------------------
+// --- Batch item & trim editor -----------------------------------------------
 
 function buildItem(url) {
   const li = el("li", "batch-item");
@@ -234,10 +234,10 @@ function buildItem(url) {
   body.append(title, uploader, clipBadge, track, status);
 
   const side = el("div", "item-side");
-  const trimToggle = el("button", "trim-toggle", "\u2702 Kes");
+  const trimToggle = el("button", "trim-toggle", "\u2702 Trim");
   trimToggle.type = "button";
-  trimToggle.title = "İndirmeden önce videonun bir bölümünü seç";
-  const link = el("a", "file-link hidden", "Kaydet");
+  trimToggle.title = "Select a specific segment before downloading";
+  const link = el("a", "file-link hidden", "Save");
   side.append(trimToggle, link);
 
   const panel = el("div", "trim-panel hidden");
@@ -274,7 +274,7 @@ function buildItem(url) {
 function applyInfo(item, info) {
   if (info.id) item.videoId = info.id;
   if (info.thumbnail) item.img.src = info.thumbnail;
-  if (info.duration_text && info.duration_text !== "Bilinmiyor") item.durationLabel.textContent = info.duration_text;
+  if (info.duration_text && info.duration_text !== "Unknown") item.durationLabel.textContent = info.duration_text;
   if (info.title) {
     item.title.textContent = info.title;
     item.title.classList.remove("is-url");
@@ -289,24 +289,24 @@ function setDuration(item, seconds) {
   if (item.editor) item.editor.refreshRange();
 }
 
-// Öğenin geçerli kesit aralığı. Kesit yoksa null, hatalıysa {error} döner.
+// Returns active clip range, null for full video, or {error} if invalid.
 function clipOf(item) {
   const start = Math.max(0, item.start || 0);
   let end = item.end;
   if (end !== null && item.duration && end >= item.duration - 0.05) end = null;
   if (start <= 0 && end === null) return null;
   if (item.duration && start >= item.duration) {
-    return { error: "Başlangıç zamanı video süresini aşıyor." };
+    return { error: "Start time exceeds video duration." };
   }
   if (end !== null && end - start < MIN_CLIP_SECONDS) {
-    return { error: "Bitiş, başlangıçtan en az 1 saniye sonra olmalı." };
+    return { error: "End time must be at least 1 second after start time." };
   }
   return { start: Math.round(start * 1000) / 1000, end: end === null ? null : Math.round(end * 1000) / 1000 };
 }
 
 function clipText(clip, duration) {
   const endValue = clip.end === null ? duration : clip.end;
-  const endText = clip.end === null ? (duration ? formatTime(duration) : "son") : formatTime(clip.end);
+  const endText = clip.end === null ? (duration ? formatTime(duration) : "end") : formatTime(clip.end);
   const length = endValue ? ` · ${formatTime(endValue - clip.start)}` : "";
   return `${formatTime(clip.start)} – ${endText}${length}`;
 }
@@ -318,7 +318,7 @@ function updateClipBadge(item) {
   item.clipBadge.classList.toggle("error", Boolean(clip && clip.error));
   item.trimToggle.classList.toggle("is-active", active);
   if (!clip) return;
-  item.clipBadge.textContent = clip.error ? `\u2702 ${clip.error}` : `\u2702 Kesit: ${clipText(clip, item.duration)}`;
+  item.clipBadge.textContent = clip.error ? `\u2702 ${clip.error}` : `\u2702 Clip: ${clipText(clip, item.duration)}`;
 }
 
 function toggleTrim(item) {
@@ -342,7 +342,7 @@ function buildEditor(item) {
 
   const controls = el("div", "trim-controls");
 
-  // Çift tutamaçlı aralık çubuğu
+  // Dual-handle range slider
   const slider = el("div", "range-slider");
   const rangeTrack = el("div", "range-track");
   const rangeFill = el("div", "range-fill");
@@ -351,11 +351,11 @@ function buildEditor(item) {
   const startRange = document.createElement("input");
   startRange.type = "range";
   startRange.className = "range-input range-start";
-  startRange.setAttribute("aria-label", "Başlangıç");
+  startRange.setAttribute("aria-label", "Start time");
   const endRange = document.createElement("input");
   endRange.type = "range";
   endRange.className = "range-input range-end";
-  endRange.setAttribute("aria-label", "Bitiş");
+  endRange.setAttribute("aria-label", "End time");
   slider.append(rangeTrack, startRange, endRange);
   const scale = el("div", "range-scale");
   const scaleStart = el("span", "", "0:00");
@@ -373,24 +373,24 @@ function buildEditor(item) {
     input.placeholder = placeholder;
     input.autocomplete = "off";
     input.spellcheck = false;
-    const fromPlayer = el("button", "ghost-button time-now", "\u23F1 Oynatıcıdan");
+    const fromPlayer = el("button", "ghost-button time-now", "\u23F1 From player");
     fromPlayer.type = "button";
     fromPlayer.disabled = true;
-    fromPlayer.title = "Oynatıcının şu anki konumunu kullan";
+    fromPlayer.title = "Use the current playback position";
     row.append(input, fromPlayer);
     wrap.append(label, row);
     return { wrap, input, fromPlayer };
   }
 
-  const startField = timeField("Başlangıç", "0:00");
-  const endField = timeField("Bitiş", "son");
+  const startField = timeField("Start", "0:00");
+  const endField = timeField("End", "end");
   const fields = el("div", "trim-fields");
   fields.append(startField.wrap, endField.wrap);
 
   const actions = el("div", "trim-actions");
-  const previewButton = el("button", "ghost-button", "\u25B6 Seçimi önizle");
+  const previewButton = el("button", "ghost-button", "\u25B6 Preview selection");
   previewButton.type = "button";
-  const resetButton = el("button", "ghost-button", "Kesimi kaldır");
+  const resetButton = el("button", "ghost-button", "Clear trim");
   resetButton.type = "button";
   const summary = el("span", "trim-summary");
   actions.append(previewButton, resetButton, summary);
@@ -398,7 +398,7 @@ function buildEditor(item) {
   const hint = el(
     "p",
     "trim-hint",
-    "Zamanı 1:23, 1:02:03 veya saniye olarak yazabilirsiniz. Bitiş boş kalırsa videonun sonuna kadar indirilir."
+    "Enter timestamps as 1:23, 1:02:03, or seconds. Leave End blank to download until the end of the video."
   );
 
   controls.append(slider, scale, fields, actions, hint);
@@ -437,19 +437,19 @@ function buildEditor(item) {
       const right = ((end || item.duration) / item.duration) * 100;
       rangeFill.style.left = `${left}%`;
       rangeFill.style.width = `${Math.max(0, right - left)}%`;
-      // Tutamaçlar üst üste geldiğinde sağdaki boşluğa göre doğru olanı öne al.
+      // Keep the right handle grabbable when both handles meet near the end.
       startRange.style.zIndex = left > 50 ? "3" : "1";
       endRange.style.zIndex = "2";
     }
     const clip = clipOf(item);
     if (!clip) {
-      summary.textContent = "Tüm video indirilecek.";
+      summary.textContent = "Full video will be downloaded.";
       summary.classList.remove("error");
     } else if (clip.error) {
       summary.textContent = clip.error;
       summary.classList.add("error");
     } else {
-      summary.textContent = `Seçilen: ${clipText(clip, item.duration)}`;
+      summary.textContent = `Selected: ${clipText(clip, item.duration)}`;
       summary.classList.remove("error");
     }
     updateClipBadge(item);
@@ -485,7 +485,6 @@ function buildEditor(item) {
     if (player && player.ready) player.seek(seconds);
   }
 
-  // Aralık çubukları: sürüklerken anlık güncelle, bırakınca oynatıcıyı o kareye götür.
   startRange.addEventListener("input", () => setStart(parseFloat(startRange.value)));
   endRange.addEventListener("input", () => setEnd(parseFloat(endRange.value)));
   startRange.addEventListener("change", () => seekTo(item.start));
@@ -496,7 +495,7 @@ function buildEditor(item) {
       const value = parseTime(field.input.value);
       if (Number.isNaN(value)) {
         field.input.classList.add("invalid");
-        summary.textContent = "Geçersiz zaman biçimi. Örnek: 1:23 veya 83";
+        summary.textContent = "Invalid timestamp format. Example: 1:23 or 83";
         summary.classList.add("error");
         return;
       }
@@ -553,19 +552,18 @@ function buildEditor(item) {
         playhead.classList.remove("hidden");
         playhead.style.left = `${Math.min(100, (seconds / item.duration) * 100)}%`;
       }
-      // Önizleme seçimin sonuna gelince durdur.
       if (previewEnd !== null && seconds >= previewEnd) {
         previewEnd = null;
         player.pause();
       }
     },
     onError() {
-      previewNote.textContent = "Önizleme yüklenemedi; başlangıç ve bitiş zamanlarını elle girebilirsiniz.";
+      previewNote.textContent = "Preview could not be loaded; you can still enter timestamps manually.";
       previewNote.classList.remove("hidden");
     },
   });
   preview.append(player.element);
-  previewNote.textContent = "Önizleme yükleniyor...";
+  previewNote.textContent = "Loading preview...";
   preview.append(previewNote);
 
   refreshRange();
@@ -599,36 +597,36 @@ function updateItem(item, job) {
   item.bar.classList.remove("indeterminate");
   if (job.status === "queued") {
     item.track.classList.add("hidden");
-    setStatus(item, "Sırada bekliyor...");
+    setStatus(item, "Queued...");
   } else if (job.status === "downloading") {
     item.track.classList.remove("hidden");
     if (job.is_clip && !job.total_bytes) {
-      // Kesit indirmede FFmpeg ilerleme yüzdesi bildirmez.
+      // FFmpeg range downloads don't report percentage progress.
       item.bar.classList.add("indeterminate");
       setStatus(
         item,
-        job.kind === "video" ? "Kesit indiriliyor ve tam noktadan kesiliyor..." : "Kesit indiriliyor..."
+        job.kind === "video" ? "Fetching and trimming clip..." : "Fetching audio clip..."
       );
     } else {
       item.bar.style.width = `${progress}%`;
-      const eta = job.eta ? ` · ~${job.eta} sn` : "";
-      setStatus(item, `İndiriliyor · %${progress}${eta}`);
+      const eta = job.eta ? ` · ~${job.eta}s` : "";
+      setStatus(item, `Downloading · ${progress}%${eta}`);
     }
   } else if (job.status === "processing") {
     item.track.classList.remove("hidden");
     item.bar.style.width = "99%";
-    setStatus(item, job.kind === "audio" ? "MP3'e dönüştürülüyor..." : "Video ve ses birleştiriliyor...");
+    setStatus(item, job.kind === "audio" ? "Converting to MP3..." : "Muxing video and audio...");
   } else if (job.status === "complete") {
     item.done = true;
     item.track.classList.remove("hidden");
     item.bar.style.width = "100%";
-    setStatus(item, job.filename || "Dosya hazır", "ok");
+    setStatus(item, job.filename || "File ready", "ok");
     item.link.href = `/api/jobs/${job.id}/file`;
     item.link.classList.remove("hidden");
   } else if (job.status === "error") {
     item.done = true;
     item.track.classList.add("hidden");
-    setStatus(item, job.error || "İndirilemedi.", "error");
+    setStatus(item, job.error || "Download failed.", "error");
   }
 }
 
@@ -647,11 +645,11 @@ form.addEventListener("submit", (event) => {
 
   const urls = collectUrls();
   if (urls.length === 0) {
-    setMessage("En az bir YouTube bağlantısı girin.", true);
+    setMessage("Enter at least one YouTube URL.", true);
     return;
   }
   if (urls.length > MAX_LINKS) {
-    setMessage(`En fazla ${MAX_LINKS} bağlantı girebilirsiniz (şu an ${urls.length}).`, true);
+    setMessage(`You can enter up to ${MAX_LINKS} links at once (currently ${urls.length}).`, true);
     return;
   }
 
@@ -665,7 +663,7 @@ form.addEventListener("submit", (event) => {
   });
   items.forEach(loadInfo);
 
-  batchTitle.textContent = `${items.length} bağlantı`;
+  batchTitle.textContent = `${items.length} ${items.length === 1 ? "link" : "links"}`;
   batch.classList.remove("hidden");
   setButtonsEnabled(true);
   batch.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -682,7 +680,7 @@ async function startBatch(kind) {
   const invalidIndex = clips.findIndex((clip) => clip && clip.error);
   if (invalidIndex !== -1) {
     const item = items[invalidIndex];
-    setMessage(`${invalidIndex + 1}. bağlantının kesiti hatalı: ${clips[invalidIndex].error}`, true);
+    setMessage(`Link #${invalidIndex + 1} has an invalid clip: ${clips[invalidIndex].error}`, true);
     if (item.panel.classList.contains("hidden")) toggleTrim(item);
     item.li.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
@@ -699,7 +697,7 @@ async function startBatch(kind) {
     item.link.classList.add("hidden");
     item.track.classList.add("hidden");
     item.bar.style.width = "0%";
-    setStatus(item, "Başlatılıyor...");
+    setStatus(item, "Starting...");
   });
 
   const payload = { urls: items.map((item) => item.url), kind, quality };
@@ -711,7 +709,7 @@ async function startBatch(kind) {
       const item = items[index];
       if (!item) return;
       item.jobId = job.id;
-      setStatus(item, "Sırada bekliyor...");
+      setStatus(item, "Queued...");
     });
     pollAll();
   } catch (error) {

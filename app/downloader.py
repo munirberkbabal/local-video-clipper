@@ -28,10 +28,9 @@ ALLOWED_HOSTS = {
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 IGNORED_SUFFIXES = {".part", ".ytdl", ".temp"}
 
-# yt-dlp, YouTube'un imza/nsig doğrulamasını çözmek için bir JavaScript çalışma
-# zamanına ihtiyaç duyar ve varsayılan olarak yalnızca Deno'yu arar. Node gibi
-# başka bir çalışma zamanı etkinleştirilmezse bazı videoların indirme bağlantısı
-# 403 verir. Bu yüzden sistemde bulunan çalışma zamanlarını otomatik algılarız.
+# yt-dlp needs a JavaScript runtime to solve YouTube signature/nsig challenges
+# and defaults to looking only for Deno. Without another runtime enabled, some
+# media URLs return HTTP 403. Auto-detect any installed runtime on the host.
 JS_RUNTIME_EXECUTABLES: dict[str, tuple[str, ...]] = {
     "deno": ("deno",),
     "node": ("node", "nodejs"),
@@ -39,13 +38,11 @@ JS_RUNTIME_EXECUTABLES: dict[str, tuple[str, ...]] = {
     "quickjs": ("qjs", "quickjs"),
 }
 
-# yt-dlp'nin varsayılan istemcisi (android_vr) bazı ağlarda video verisi
-# indirilirken 403 döndürebiliyor. Bu yüzden doğrudan medya indirmede güvenilir
-# olan istemcileri öncelik sırasıyla kullanırız.
+# yt-dlp's default client (android_vr) can return HTTP 403 on some networks.
+# Prefer clients that reliably return direct media streams.
 YOUTUBE_PLAYER_CLIENTS = ("android", "web_embedded", "mweb")
 
-# Aynı anda çalışacak en fazla indirme sayısı. Toplu indirmede YouTube'u aşırı
-# yüklememek ve 403 almamak için diğer görevler kuyrukta bekler.
+# Maximum concurrent downloads. Remaining items stay queued to avoid 403 throttling.
 MAX_CONCURRENT_DOWNLOADS = 3
 
 
@@ -86,47 +83,46 @@ class DownloadError(RuntimeError):
     pass
 
 
-# --- Kesit (klip) indirme ----------------------------------------------------
-# Kullanıcı videonun yalnızca bir bölümünü indirmek isteyebilir. Başlangıç ve
-# bitiş saniye cinsinden tutulur; yt-dlp bu aralığı FFmpeg ile doğrudan
-# YouTube'dan keserek indirir (tüm video indirilmez).
+# --- Clip (trim) support -----------------------------------------------------
+# Users can download a specific time range instead of the full video. Start and
+# end are stored in seconds; yt-dlp fetches only the requested range via FFmpeg.
 
 MIN_CLIP_SECONDS = 1.0
 MAX_CLIP_TIMESTAMP = 24 * 3600.0
 
 
 def normalize_clip(start: Any, end: Any) -> tuple[float | None, float | None]:
-    """Kesit aralığını doğrular ve (başlangıç, bitiş) olarak döndürür.
+    """Validate and normalize a clip range as (start, end) in seconds.
 
-    Kesit yoksa (None, None) döner. Bitiş None ise videonun sonuna kadar
-    indirilir.
+    Returns (None, None) when no clip is requested. An end of None downloads
+    through the end of the video.
     """
 
     def to_seconds(value: Any, label: str) -> float | None:
         if value is None or value == "":
             return None
         if isinstance(value, bool):
-            raise DownloadError(f"Geçersiz {label} zamanı.")
+            raise DownloadError(f"Invalid {label} time.")
         try:
             seconds = float(value)
         except (TypeError, ValueError) as exc:
-            raise DownloadError(f"Geçersiz {label} zamanı.") from exc
+            raise DownloadError(f"Invalid {label} time.") from exc
         if seconds != seconds or seconds < 0 or seconds > MAX_CLIP_TIMESTAMP:
-            raise DownloadError(f"Geçersiz {label} zamanı.")
+            raise DownloadError(f"Invalid {label} time.")
         return round(seconds, 3)
 
-    start_value = to_seconds(start, "başlangıç") or 0.0
-    end_value = to_seconds(end, "bitiş")
+    start_value = to_seconds(start, "start") or 0.0
+    end_value = to_seconds(end, "end")
 
     if end_value is not None and end_value - start_value < MIN_CLIP_SECONDS:
-        raise DownloadError("Bitiş zamanı, başlangıçtan en az 1 saniye sonra olmalı.")
+        raise DownloadError("End time must be at least 1 second after start time.")
     if start_value == 0 and end_value is None:
         return None, None
     return start_value, end_value
 
 
 def format_clip_label(seconds: float) -> str:
-    """Dosya adında kullanılacak, Windows'ta geçerli zaman etiketi (ör. 1m05s)."""
+    """Windows-safe timestamp label for output filenames (e.g., 1m05s)."""
     total = round(seconds, 1)
     whole = int(total)
     fraction = round(total - whole, 1)
@@ -141,7 +137,7 @@ def format_clip_label(seconds: float) -> str:
 
 
 class ClipRange:
-    """yt-dlp ``download_ranges`` geri çağrısı: tek bir zaman aralığı üretir."""
+    """yt-dlp ``download_ranges`` callback yielding a single time range."""
 
     def __init__(self, start: float, end: float | None):
         self.start = start
@@ -151,8 +147,8 @@ class ClipRange:
         duration = info_dict.get("duration")
         if isinstance(duration, (int, float)) and duration > 0 and self.start >= duration:
             raise DownloadError(
-                f"Başlangıç zamanı ({_format_duration(self.start)}) video süresini "
-                f"({_format_duration(duration)}) aşıyor."
+                f"Start time ({_format_duration(self.start)}) exceeds video duration "
+                f"({_format_duration(duration)})."
             )
         yield {
             "start_time": self.start,
@@ -166,17 +162,17 @@ def validate_youtube_url(url: str) -> str:
         parsed = urlparse(value)
         port = parsed.port
     except ValueError as exc:
-        raise DownloadError("Geçersiz bağlantı.") from exc
+        raise DownloadError("Invalid URL.") from exc
 
     hostname = (parsed.hostname or "").lower().rstrip(".")
     if parsed.scheme != "https" or hostname not in ALLOWED_HOSTS or port not in (None, 443):
-        raise DownloadError("Yalnızca güvenli YouTube bağlantıları kabul edilir.")
+        raise DownloadError("Only HTTPS YouTube URLs are accepted.")
     return value
 
 
 def _format_duration(seconds: Any) -> str:
     if not isinstance(seconds, (int, float)) or seconds < 0:
-        return "Bilinmiyor"
+        return "Unknown"
     total = int(seconds)
     hours, remainder = divmod(total, 3600)
     minutes, secs = divmod(remainder, 60)
@@ -210,32 +206,31 @@ def get_video_info(url: str) -> dict[str, Any]:
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(safe_url, download=False)
     except yt_dlp.utils.DownloadError as exc:
-        raise DownloadError(f"Video bilgileri alınamadı: {_clean_error_message(exc)}") from exc
+        raise DownloadError(f"Could not fetch video info: {_clean_error_message(exc)}") from exc
 
     if not info:
-        raise DownloadError("Video bilgileri bulunamadı.")
+        raise DownloadError("Video information not found.")
 
     if info.get("_type") == "playlist":
         entries = list(info.get("entries", []))
         if entries and entries[0]:
             info = entries[0]
         else:
-            raise DownloadError("Oynatma listesi boş veya video bilgileri alınamadı.")
+            raise DownloadError("Playlist is empty or could not be read.")
 
     duration = info.get("duration")
 
     return {
         "id": str(info.get("id", "")),
-        "title": str(info.get("title") or info.get("description") or "Başlıksız video"),
-        "uploader": str(info.get("uploader") or info.get("channel") or info.get("uploader_id") or "Bilinmeyen kanal"),
+        "title": str(info.get("title") or info.get("description") or "Untitled video"),
+        "uploader": str(info.get("uploader") or info.get("channel") or info.get("uploader_id") or "Unknown channel"),
         "duration": duration,
         "duration_text": _format_duration(duration),
         "thumbnail": str(info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url") or ""),
     }
 
 
-# Önizleme akışı önbelleği: HTML5 <video> tarayıcıda sarma (Range) istekleri
-# gönderdiğinde her seferinde yt-dlp çalıştırmamak için çözülen URL kısa süre saklanır.
+# Preview stream cache: avoids re-invoking yt-dlp on every HTTP Range seek from <video>.
 PREVIEW_CACHE_TTL = 15 * 60
 PREVIEW_CACHE_MAX = 40
 _preview_cache: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -243,7 +238,7 @@ _preview_lock = threading.Lock()
 
 
 def get_preview_stream(url: str, *, force_refresh: bool = False) -> dict[str, Any]:
-    """Kesit önizlemesi için düşük çözünürlüklü tek parça (ses+görüntü) akış URL'sini çözer."""
+    """Resolve a progressive low-res (audio+video) stream URL for trim preview."""
     safe_url = validate_youtube_url(url)
     now = time.monotonic()
 
@@ -259,7 +254,7 @@ def get_preview_stream(url: str, *, force_refresh: bool = False) -> dict[str, An
         "noplaylist": True,
         "skip_download": True,
         "socket_timeout": 20,
-        # Format 18 (360p MP4, ses+görüntü) tarayıcıda doğrudan ve hızlı sarılır.
+        # Format 18 (360p progressive MP4) seeks quickly in native HTML5 <video>.
         "format": (
             "18/best[height<=480][ext=mp4][acodec!=none][vcodec!=none]/"
             "best[ext=mp4][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]"
@@ -276,21 +271,21 @@ def get_preview_stream(url: str, *, force_refresh: bool = False) -> dict[str, An
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(safe_url, download=False)
     except yt_dlp.utils.DownloadError as exc:
-        raise DownloadError(f"Önizleme akışı alınamadı: {_clean_error_message(exc)}") from exc
+        raise DownloadError(f"Could not resolve preview stream: {_clean_error_message(exc)}") from exc
 
     if not info:
-        raise DownloadError("Önizleme akışı bulunamadı.")
+        raise DownloadError("Preview stream not found.")
 
     if info.get("_type") == "playlist":
         entries = list(info.get("entries", []))
         if entries and entries[0]:
             info = entries[0]
         else:
-            raise DownloadError("Oynatma listesi boş veya önizleme alınamadı.")
+            raise DownloadError("Playlist is empty or preview could not be loaded.")
 
     stream_url = info.get("url")
     if not stream_url:
-        raise DownloadError("Bu video için doğrudan önizleme akışı bulunamadı.")
+        raise DownloadError("No direct preview stream is available for this video.")
 
     ext = str(info.get("ext") or "mp4").lower()
     content_type = "video/webm" if ext == "webm" else "video/mp4"
@@ -360,7 +355,7 @@ class DownloadManager:
     ) -> Job:
         safe_url = validate_youtube_url(url)
         if kind not in ("audio", "video"):
-            raise DownloadError("Geçersiz indirme biçimi.")
+            raise DownloadError("Invalid download format.")
         clip_start, clip_end = normalize_clip(start, end)
 
         job = Job(
@@ -408,7 +403,7 @@ class DownloadManager:
             folder = self._job_dir(job.id)
             if folder and candidate.parent == folder and candidate.is_file():
                 return candidate
-        # Görev kaydı eksik olsa bile diskteki hazır dosyayı bul.
+        # Fall back to scanning the job directory if filename wasn't persisted.
         return self._find_file(job.id)
 
     def _update(self, job_id: str, **changes: Any) -> None:
@@ -463,7 +458,7 @@ class DownloadManager:
                     job.error = ""
                 else:
                     job.status = "error"
-                    job.error = "Sunucu yeniden başlatıldı; indirme tamamlanamadı."
+                    job.error = "Server restarted before the download finished."
             self._jobs[job.id] = job
 
     def _progress_hook(self, job_id: str, data: dict[str, Any]) -> None:
@@ -488,12 +483,12 @@ class DownloadManager:
             self._update(job_id, status="processing", progress=99.0)
 
     def _options(self, job: Job, target_dir: Path) -> dict[str, Any]:
-        # Başlığı 120 karakterle sınırla ki [id] ve (kesit ...) eki kesilmesin.
+        # Cap title to 120 chars so [id] and (clip ...) suffix are never truncated.
         name_template = "%(title).120s [%(id)s]"
         if job.is_clip:
             start = job.start or 0.0
-            end_label = format_clip_label(job.end) if job.end is not None else "son"
-            name_template += f" (kesit {format_clip_label(start)}-{end_label})"
+            end_label = format_clip_label(job.end) if job.end is not None else "end"
+            name_template += f" (clip {format_clip_label(start)}-{end_label})"
 
         options: dict[str, Any] = {
             "quiet": True,
@@ -517,11 +512,10 @@ class DownloadManager:
             options["cookiefile"] = str(cookies_path)
 
         if job.is_clip:
-            # Yalnızca seçilen aralık FFmpeg ile indirilir.
+            # Fetch only the selected time range via FFmpeg.
             options["download_ranges"] = ClipRange(job.start or 0.0, job.end)
             if job.kind == "video":
-                # Videoda anahtar kare sınırlarına takılmadan tam noktadan kesmek
-                # için kesit yeniden kodlanır. Hız için hızlı ön ayar kullanılır.
+                # Re-encode video clips for frame-accurate cuts instead of snapping to keyframes.
                 options["force_keyframes_at_cuts"] = True
                 options["external_downloader_args"] = {
                     "ffmpeg_o": ["-preset", "veryfast", "-crf", "20", "-movflags", "+faststart"],
@@ -564,10 +558,9 @@ class DownloadManager:
         try:
             with self._semaphore:
                 self._update(job_id, status="downloading")
-                # yt-dlp, kesit indirmede FFmpeg'in varlığını ffmpeg_location
-                # seçeneğine değil bu bağlam değişkenine bakarak denetler
-                # (komut satırı aracı da aynısını yapar). Paketli FFmpeg'i
-                # bu iş parçacığı için tanıt.
+                # yt-dlp checks FFmpeg availability for range downloads via this
+                # ContextVar rather than the ffmpeg_location option. Bind the
+                # bundled imageio-ffmpeg binary for this worker thread.
                 FFmpegPostProcessor._ffmpeg_location.set(imageio_ffmpeg.get_ffmpeg_exe())
                 with yt_dlp.YoutubeDL(self._options(job, target_dir)) as ydl:
                     info = ydl.extract_info(url, download=True)
@@ -584,7 +577,7 @@ class DownloadManager:
                     if path.is_file() and path.suffix.lower() not in IGNORED_SUFFIXES
                 ]
                 if not candidates:
-                    raise DownloadError("İndirilen dosya bulunamadı.")
+                    raise DownloadError("Downloaded file not found.")
                 result = max(candidates, key=lambda path: path.stat().st_size)
                 self._update(
                     job_id,
@@ -596,5 +589,5 @@ class DownloadManager:
         except (DownloadError, yt_dlp.utils.DownloadError) as exc:
             self._update(job_id, status="error", error=_clean_error_message(exc))
         except Exception as exc:
-            self._update(job_id, status="error", error=f"Beklenmeyen bir hata oluştu: {str(exc)}")
+            self._update(job_id, status="error", error=f"Unexpected error: {str(exc)}")
 

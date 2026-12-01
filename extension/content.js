@@ -35,12 +35,12 @@ function apiFetch(path, options = {}) {
   return new Promise((resolve, reject) => {
     const onResponse = (response) => {
       if (chrome.runtime.lastError || !response) {
-        reject(new Error("Yerel indiriciye ulasilamadi. baslat.bat calisiyor mu?"));
+        reject(new Error("Could not reach LocalClip server. Is start.bat running?"));
         return;
       }
       if (!response.ok) {
         const detail = response.data && response.data.detail;
-        reject(new Error(detail || "Istek basarisiz oldu."));
+        reject(new Error(detail || "Request failed."));
         return;
       }
       resolve(response.data);
@@ -48,7 +48,7 @@ function apiFetch(path, options = {}) {
     try {
       chrome.runtime.sendMessage({ type: "api", path, options }, onResponse);
     } catch (error) {
-      reject(new Error("Yerel indiriciye ulasilamadi. baslat.bat calisiyor mu?"));
+      reject(new Error("Could not reach LocalClip server. Is start.bat running?"));
     }
   });
 }
@@ -78,7 +78,7 @@ function buildPanel() {
 
   const label = document.createElement("span");
   label.className = "ytdl-label";
-  label.textContent = "İndir:";
+  label.textContent = "LocalClip:";
 
   const audioGroup = document.createElement("div");
   audioGroup.className = "ytdl-group";
@@ -101,8 +101,8 @@ function buildPanel() {
   const trimBtn = document.createElement("button");
   trimBtn.type = "button";
   trimBtn.className = "ytdl-btn ytdl-trim-toggle";
-  trimBtn.textContent = "✂ Kes";
-  trimBtn.title = "Yalnızca videonun bir bölümünü indir";
+  trimBtn.textContent = "✂ Trim";
+  trimBtn.title = "Download only a specific segment of this video";
 
   const status = document.createElement("span");
   status.className = "ytdl-status";
@@ -127,9 +127,8 @@ function buildPanel() {
   return panel;
 }
 
-// --- Kesit (klip) seçimi ---------------------------------------------------
-// Başlangıç/bitiş, sayfadaki YouTube oynatıcısının o anki konumundan tek
-// tıkla alınabilir ya da elle (1:23, 1:02:03, 83) yazılabilir.
+// --- Clip selection ---------------------------------------------------------
+// Start/end can be captured from the active YouTube player or typed manually.
 
 const MIN_CLIP_SECONDS = 1;
 const clipState = { videoId: null, open: false, start: null, end: null };
@@ -170,7 +169,6 @@ function resetClipIfVideoChanged() {
   }
 }
 
-// Geçerli kesit: kesit yoksa null, hatalıysa {error}.
 function currentClip() {
   resetClipIfVideoChanged();
   if (!clipState.open) return null;
@@ -179,9 +177,9 @@ function currentClip() {
   if (start <= 0 && end === null) return null;
   const video = getPlayerVideo();
   const duration = video && Number.isFinite(video.duration) ? video.duration : null;
-  if (duration && start >= duration) return { error: "Başlangıç video süresini aşıyor." };
+  if (duration && start >= duration) return { error: "Start exceeds video duration." };
   if (end !== null && end - start < MIN_CLIP_SECONDS) {
-    return { error: "Bitiş, başlangıçtan en az 1 sn sonra olmalı." };
+    return { error: "End must be at least 1s after start." };
   }
   return { start, end: end !== null && duration && end >= duration - 0.05 ? null : end };
 }
@@ -205,8 +203,8 @@ function buildTrimRow() {
     const now = document.createElement("button");
     now.type = "button";
     now.className = "ytdl-btn ytdl-now";
-    now.textContent = "⏱ Şimdi";
-    now.title = "Videonun şu anki konumunu kullan";
+    now.textContent = "⏱ Now";
+    now.title = "Use the current playback position";
 
     const commit = () => {
       const value = parseTime(input.value);
@@ -219,7 +217,7 @@ function buildTrimRow() {
       api.sync();
     };
     input.addEventListener("change", commit);
-    // YouTube kısayol tuşlarının yazarken tetiklenmesini engelle.
+    // Prevent YouTube keyboard shortcuts from firing while typing timestamps.
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
       if (event.key === "Enter") {
@@ -241,13 +239,13 @@ function buildTrimRow() {
     return { wrap, input, key };
   }
 
-  const startField = field("Başlangıç", "0:00", "start");
-  const endField = field("Bitiş", "son", "end");
+  const startField = field("Start", "0:00", "start");
+  const endField = field("End", "end", "end");
 
   const reset = document.createElement("button");
   reset.type = "button";
   reset.className = "ytdl-btn ytdl-now";
-  reset.textContent = "Sıfırla";
+  reset.textContent = "Reset";
   reset.addEventListener("click", () => {
     clipState.start = null;
     clipState.end = null;
@@ -273,12 +271,12 @@ function buildTrimRow() {
       const clip = currentClip();
       summary.classList.toggle("error", Boolean(clip && clip.error));
       if (!clip) {
-        summary.textContent = "Tüm video indirilecek.";
+        summary.textContent = "Full video will be downloaded.";
       } else if (clip.error) {
         summary.textContent = clip.error;
       } else {
-        const endText = clip.end === null ? "son" : formatTime(clip.end);
-        summary.textContent = `Seçilen: ${formatTime(clip.start)} – ${endText}`;
+        const endText = clip.end === null ? "end" : formatTime(clip.end);
+        summary.textContent = `Selected: ${formatTime(clip.start)} – ${endText}`;
       }
       if (api.onChange) api.onChange();
     },
@@ -288,13 +286,12 @@ function buildTrimRow() {
 
 function progressText(job) {
   const progress = Math.round(job.progress || 0);
-  if (job.status === "queued") return "Sırada...";
+  if (job.status === "queued") return "Queued...";
   if (job.status === "downloading") {
-    // Kesit indirmede FFmpeg yüzde bildirmez.
-    if (job.is_clip && !job.total_bytes) return "Kesit indiriliyor...";
-    return `İndiriliyor %${progress}`;
+    if (job.is_clip && !job.total_bytes) return "Trimming clip...";
+    return `Downloading ${progress}%`;
   }
-  if (job.status === "processing") return "Dönüştürülüyor...";
+  if (job.status === "processing") return "Converting...";
   return "";
 }
 
@@ -303,7 +300,7 @@ async function waitForJob(jobId, status) {
     const job = await apiFetch(`/api/jobs/${jobId}`);
     setStatus(status, progressText(job));
     if (job.status === "complete") return job;
-    if (job.status === "error") throw new Error(job.error || "İndirilemedi.");
+    if (job.status === "error") throw new Error(job.error || "Download failed.");
     await sleep(800);
   }
 }
@@ -327,7 +324,7 @@ async function startDownload(button, kind, select, status) {
     return;
   }
   button.disabled = true;
-  setStatus(status, clip ? "Kesit başlatılıyor..." : "Başlatılıyor...");
+  setStatus(status, clip ? "Starting clip..." : "Starting...");
   try {
     const body = { url, kind, quality: select.value };
     if (clip) {
@@ -339,7 +336,7 @@ async function startDownload(button, kind, select, status) {
       body,
     });
     const done = await waitForJob(job.id, status);
-    setStatus(status, "Hazır ✓", "ok");
+    setStatus(status, "Ready ✓", "ok");
     triggerDownload(done.id);
   } catch (error) {
     setStatus(status, error.message, "error");
@@ -349,10 +346,9 @@ async function startDownload(button, kind, select, status) {
   }
 }
 
-// --- Dayanıklı panel enjeksiyonu -----------------------------------------
-// Panel her zaman bir yere oturtulur: birden fazla konum denenir, olmazsa
-// sabit (floating) panel gösterilir. SPA gezinme olayları, DOM izleme ve
-// 1 saniyelik güvenlik döngüsüyle sürekli kontrol edilir.
+// --- Resilient panel injection ---------------------------------------------
+// Tries multiple YouTube DOM anchors and falls back to a floating widget if
+// none match. Watches SPA navigation events, DOM mutations, and a 1s safeguard.
 
 const ANCHOR_SELECTORS = [
   "ytd-watch-metadata",
@@ -395,9 +391,9 @@ function ensurePanel() {
     }
     if (!panel || !panel.isConnected) {
       panel = buildPanel();
-      console.log("[Yerel İndirici] panel hazır:", location.href);
+      console.log("[LocalClip] panel ready:", location.href);
     } else if (clipState.videoId !== getVideoId() && panel.ytdlTrim) {
-      // SPA ile başka videoya geçildi: eski kesit seçimini temizle.
+      // Clear previous clip selection on SPA navigation to a new video.
       panel.ytdlTrim.sync();
     }
     if (placePanel(findAnchor())) return;
@@ -406,7 +402,7 @@ function ensurePanel() {
     }
     panel.classList.add("ytdl-floating");
   } catch (error) {
-    // Sessizce yut; sonraki denemede tekrar çalışır.
+    // Ignore transient DOM errors; retried on next tick.
   }
 }
 
@@ -419,11 +415,9 @@ function scheduleEnsure() {
   }, 200);
 }
 
-// 1) DOM değişikliklerini izle
 const observer = new MutationObserver(scheduleEnsure);
 observer.observe(document.documentElement, { childList: true, subtree: true });
 
-// 2) YouTube SPA gezinme olayları
 [
   "yt-navigate-start",
   "yt-navigate-finish",
@@ -438,7 +432,6 @@ observer.observe(document.documentElement, { childList: true, subtree: true });
 
 document.addEventListener("visibilitychange", scheduleEnsure);
 
-// 3) history.pushState / replaceState çağrılarını da izle
 ["pushState", "replaceState"].forEach((method) => {
   const original = history[method];
   history[method] = function patched(...args) {
@@ -448,12 +441,8 @@ document.addEventListener("visibilitychange", scheduleEnsure);
   };
 });
 
-// 4) Güvenlik ağı: her saniye kontrol et
 setInterval(ensurePanel, 1000);
 
-// 5) Hazır olma anları
 document.addEventListener("DOMContentLoaded", ensurePanel);
 window.addEventListener("load", ensurePanel);
 ensurePanel();
-
-

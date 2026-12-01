@@ -1,45 +1,45 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11110f">
   <meta http-equiv="Cache-Control" content="no-store">
-  <title>YouTube Medya İndirici</title>
-  <link rel="stylesheet" href="/static/styles.css?v=6">
+  <title>LocalClip — Local Video Clipper</title>
+  <link rel="stylesheet" href="/static/styles.css?v=7">
 </head>
 <body>
   <div class="ambient ambient-one"></div>
   <div class="ambient ambient-two"></div>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="/" aria-label="Ana sayfa">
+      <a class="brand" href="/" aria-label="Home">
         <span class="brand-mark"><span></span></span>
-        <span>Yerel İndirici</span>
+        <span>LocalClip</span>
       </a>
-      <span class="local-pill"><i></i> Yalnızca bu bilgisayarda</span>
+      <span class="local-pill"><i></i> Runs locally only</span>
     </header>
 
     <section class="hero">
-      <div class="eyebrow">MP3 + MP4 · 1080P'YE KADAR · TOPLU İNDİRME · KESİT</div>
-      <h1>Bağlantıları bırak.<br><em>Gerisini biz halledelim.</em></h1>
-      <p class="lead">İzinli YouTube içeriklerini tek tek ya da en fazla 10 bağlantıyı toplu indir. İstersen yalnızca seçtiğin kısmı kesip indir.</p>
+      <div class="eyebrow">MP3 + MP4 · UP TO 1080P · BATCH · FRAME-ACCURATE TRIM</div>
+      <h1>Drop your links.<br><em>Clip what you need.</em></h1>
+      <p class="lead">Preview, trim, and archive your own or licensed YouTube videos locally — single or up to 10 in a batch.</p>
 
       <form id="lookup-form" class="lookup-card">
         <div class="form-head">
-          <label>YouTube bağlantıları <small>her bağlantı ayrı kutuya · en fazla 10</small></label>
-          <button id="add-url" class="ghost-button" type="button">+ Bağlantı ekle</button>
+          <label>YouTube links <small>one link per field · up to 10</small></label>
+          <button id="add-url" class="ghost-button" type="button">+ Add link</button>
         </div>
         <div id="url-rows" class="url-rows"></div>
         <div class="input-row">
           <button id="lookup-button" type="submit">
-            <span>Bağlantıları listele</span>
+            <span>Load videos</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
           </button>
         </div>
         <div id="form-note" class="form-note">
-          <span id="form-message">Bağlantıları ayrı ayrı kutulara ekleyin. Oynatma listeleri ilk videoya indirgenir.</span>
-          <span class="terms">Yalnızca indirme izniniz olan içerikleri kullanın.</span>
+          <span id="form-message">Paste each link into its own field. Playlists resolve to the first video.</span>
+          <span class="terms">Use only with content you own or have permission to archive.</span>
         </div>
       </form>
     </section>
@@ -47,23 +47,23 @@
     <section id="batch" class="batch-card hidden" aria-live="polite">
       <div class="batch-head">
         <div class="batch-title">
-          <span class="result-label">İNDİRMEYE HAZIR</span>
-          <h2 id="batch-title">0 bağlantı</h2>
+          <span class="result-label">READY TO PROCESS</span>
+          <h2 id="batch-title">0 links</h2>
         </div>
         <div class="actions">
           <div class="quality-group">
-            <select id="audio-quality" aria-label="MP3 kalitesi">
+            <select id="audio-quality" aria-label="MP3 bitrate">
               <option value="128">128 kbps</option>
               <option value="192" selected>192 kbps</option>
               <option value="320">320 kbps</option>
             </select>
             <button class="download-button audio" data-kind="audio" type="button">
               <span class="button-icon">♫</span>
-              <span><strong>Tümünü MP3 indir</strong><small>Seçili kalitede</small></span>
+              <span><strong>Download all as MP3</strong><small>Selected bitrate</small></span>
             </button>
           </div>
           <div class="quality-group">
-            <select id="video-quality" aria-label="MP4 kalitesi">
+            <select id="video-quality" aria-label="MP4 resolution">
               <option value="360">360p</option>
               <option value="480">480p</option>
               <option value="720">720p</option>
@@ -73,7 +73,7 @@
               <span class="button-icon">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
               </span>
-              <span><strong>Tümünü MP4 indir</strong><small>Seçili kalitede</small></span>
+              <span><strong>Download all as MP4</strong><small>Selected resolution</small></span>
             </button>
           </div>
         </div>
@@ -84,18 +84,18 @@
     <section class="features">
       <article>
         <span class="feature-number">01</span>
-        <h3>Bilgisayarında kalır</h3>
-        <p>Uygulama yerel çalışır. Bağlantıların başka bir sunucuya gönderilmez.</p>
+        <h3>Stays on your machine</h3>
+        <p>Everything runs locally on 127.0.0.1. Your links and files are never sent to a third-party server.</p>
       </article>
       <article>
         <span class="feature-number">02</span>
-        <h3>Temiz dönüşüm</h3>
-        <p>MP3 dönüşümü ve MP4 birleştirme güncel FFmpeg paketiyle yapılır.</p>
+        <h3>Exact clip trimming</h3>
+        <p>Preview in-browser over HTTP Range streaming and fetch only the exact segment you need with FFmpeg.</p>
       </article>
       <article>
         <span class="feature-number">03</span>
-        <h3>10'a kadar toplu</h3>
-        <p>Aynı anda en fazla 10 bağlantı sıraya alınır; üçer üçer indirilir.</p>
+        <h3>Batch up to 10</h3>
+        <p>Queue up to 10 links with individual trim ranges, processed concurrently with built-in throttling.</p>
       </article>
     </section>
 
@@ -103,7 +103,6 @@
       <span>Created by <strong>Münir Berk BABAL</strong></span>
     </footer>
   </main>
-  <script src="/static/app.js?v=5" defer></script>
+  <script src="/static/app.js?v=7" defer></script>
 </body>
 </html>
-

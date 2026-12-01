@@ -235,7 +235,7 @@ def test_api_rejects_non_youtube_url():
 
 
 
-# --- Kesit (klip) indirme ----------------------------------------------------
+# --- Clip (trim) downloads ---------------------------------------------------
 
 
 def test_normalize_clip_without_range_is_full_video():
@@ -258,9 +258,9 @@ def test_normalize_clip_valid_ranges():
 @pytest.mark.parametrize(
     "start,end",
     [
-        (10, 10),  # sıfır uzunluk
-        (10, 10.5),  # 1 saniyeden kısa
-        (30, 10),  # bitiş başlangıçtan önce
+        (10, 10),  # zero length
+        (10, 10.5),  # shorter than 1s
+        (30, 10),  # end before start
         (-1, 10),
         (0, -5),
         ("abc", 10),
@@ -308,27 +308,27 @@ def test_clip_job_options_use_download_ranges(tmp_path: Path):
     options = manager._options(video, tmp_path)
     assert isinstance(options["download_ranges"], ClipRange)
     assert options["force_keyframes_at_cuts"] is True
-    assert "(kesit 5s-1m05s)" in options["outtmpl"]
+    assert "(clip 5s-1m05s)" in options["outtmpl"]
 
     audio = Job(id="a", kind="audio", quality="192", start=0.0, end=30.0)
     audio_options = manager._options(audio, tmp_path)
     assert isinstance(audio_options["download_ranges"], ClipRange)
     assert "force_keyframes_at_cuts" not in audio_options
-    assert "(kesit 0s-30s)" in audio_options["outtmpl"]
+    assert "(clip 0s-30s)" in audio_options["outtmpl"]
 
     full = Job(id="f", kind="video", quality="720")
     full_options = manager._options(full, tmp_path)
     assert "download_ranges" not in full_options
-    assert "kesit" not in full_options["outtmpl"]
+    assert "(clip " not in full_options["outtmpl"]
 
 
 def test_clip_fields_survive_restart(tmp_path: Path):
     manager = DownloadManager(tmp_path)
     folder = tmp_path / "clip1"
     folder.mkdir()
-    (folder / "song (kesit 5s-10s).mp3").write_bytes(b"audio")
+    (folder / "song (clip 5s-10s).mp3").write_bytes(b"audio")
     manager._jobs["clip1"] = Job(id="clip1", kind="audio", start=5.0, end=10.0)
-    manager._update("clip1", status="complete", progress=100.0, filename="song (kesit 5s-10s).mp3")
+    manager._update("clip1", status="complete", progress=100.0, filename="song (clip 5s-10s).mp3")
 
     job = DownloadManager(tmp_path).get("clip1")
     assert job is not None
@@ -363,7 +363,7 @@ def test_download_endpoint_rejects_bad_clip():
         json={"url": "https://youtu.be/abc", "kind": "audio", "start": 30, "end": 10},
     )
     assert response.status_code == 400
-    assert "Bitiş" in response.json()["detail"]
+    assert "End" in response.json()["detail"]
 
 
 def test_batch_passes_clips_in_order(monkeypatch):
@@ -392,7 +392,7 @@ def test_batch_passes_clips_in_order(monkeypatch):
 def test_batch_rejects_mismatched_or_invalid_clips(monkeypatch):
     import app.main as main
 
-    monkeypatch.setattr(main.manager, "create", lambda *args, **kwargs: pytest.fail("başlatılmamalı"))
+    monkeypatch.setattr(main.manager, "create", lambda *args, **kwargs: pytest.fail("should not start"))
     client = TestClient(main.app)
     mismatched = client.post(
         "/api/batch",
@@ -409,7 +409,7 @@ def test_batch_rejects_mismatched_or_invalid_clips(monkeypatch):
         },
     )
     assert invalid.status_code == 400
-    assert invalid.json()["detail"].startswith("2. bağlantı")
+    assert invalid.json()["detail"].startswith("Link #2")
 
 
 def test_csp_allows_self_media_preview():

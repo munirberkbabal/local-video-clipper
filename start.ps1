@@ -41,17 +41,17 @@ function Test-PortInUse {
 
 $ChromePath = Get-ChromePath
 
-# Onceki calisan sunucu varsa durdur; boylece guncellenen kod her zaman devreye girer.
+# Stop any previously running instance so updated code always takes effect.
 $existing = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like "*uvicorn*app.main:app*" }
 if ($existing) {
-    Write-Host "Onceki sunucu durduruluyor..." -ForegroundColor Yellow
+    Write-Host "Stopping previous server instance..." -ForegroundColor Yellow
     foreach ($proc in $existing) { Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue }
     for ($i = 0; $i -lt 20 -and (Test-PortInUse -Port $AppPort); $i++) { Start-Sleep -Milliseconds 250 }
 }
 
 if (-not (Test-Path $VenvPython)) {
-    Write-Host "Ilk kurulum yapiliyor..."
+    Write-Host "Running first-time setup..."
     python -m venv (Join-Path $ProjectRoot ".venv")
 }
 
@@ -62,14 +62,14 @@ foreach ($Exe in @("deno", "node", "bun", "qjs")) {
     if (Get-Command $Exe -ErrorAction SilentlyContinue) { $JsRuntime = $Exe; break }
 }
 if (-not $JsRuntime) {
-    Write-Host "Uyari: YouTube indirmeleri icin bir JavaScript calisma zamani (Node.js veya Deno) gerekir." -ForegroundColor Yellow
-    Write-Host "Aksi halde bazi videolar 403 hatasi verebilir. Node.js: https://nodejs.org" -ForegroundColor Yellow
+    Write-Host "Warning: A JavaScript runtime (Node.js or Deno) is recommended for YouTube downloads." -ForegroundColor Yellow
+    Write-Host "Without one, some streams may return HTTP 403. Node.js: https://nodejs.org" -ForegroundColor Yellow
 }
 else {
-    Write-Host "JavaScript calisma zamani bulundu: $JsRuntime" -ForegroundColor Green
+    Write-Host "JavaScript runtime detected: $JsRuntime" -ForegroundColor Green
 }
 
-# Sunucu ayaga kalkinca tarayiciyi (tercihen Chrome) otomatik ac.
+# Automatically open the app in the browser (preferring Chrome) once ready.
 Start-Job -ScriptBlock {
     param($Url, $Port, $Chrome)
     for ($i = 0; $i -lt 240; $i++) {

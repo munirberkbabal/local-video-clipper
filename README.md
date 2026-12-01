@@ -1,79 +1,80 @@
-# Local Video Clipper & Media Archiver
+# LocalClip — Local Video Clipper & Media Archiver
 
-Kendi yüklediğiniz, açık lisanslı (Creative Commons / kamu malı) veya kullanım izniniz bulunan YouTube videolarını **yerel bilgisayarınızda** önizleyip kesit (klip) almanızı ve MP3/MP4 olarak arşivlemenizi sağlayan web uygulaması ve Chrome eklentisi.
+A local-first web application and Manifest V3 Chrome extension for previewing, frame-accurately trimming, and archiving your own, Creative Commons, or authorized YouTube videos as MP3 or MP4 — running entirely on `127.0.0.1`.
 
-> **Kullanım Amacı ve Yasal Uyarı:** Bu proje eğitim, portföy ve izinli/açık lisanslı içeriklerin yerel arşivlenmesi amacıyla geliştirilmiştir. DRM veya erişim kısıtlarını aşan hiçbir mekanizma içermez. İndirilen içeriklerin telif haklarına ve platform kullanım koşullarına uymak tamamen kullanıcının sorumluluğundadır.
-
----
-
-## Öne Çıkan Özellikler
-
-- **İndirmeden Önce Kesit (Klip) Seçimi:**
-  - Çift tutamaçlı zaman çubuğu (range slider) ve `1:23`, `1:02:03` ya da saniye biçiminde zaman girişi.
-  - Yerel **HTTP `Range` (206 Partial Content)** destekli HTML5 `<video>` önizlemesi.
-  - **⏱ Oynatıcıdan** ile videonun o anki konumunu tek tıkla başlangıç/bitiş olarak alma ve **▶ Seçimi önizle** ile yalnızca seçilen aralığı izleme.
-  - Tüm videoyu indirmek yerine yalnızca seçilen aralığı FFmpeg ile doğrudan keserek indirme.
-- **Toplu İşlem & Eşzamanlılık Kontrolü:** En fazla 10 bağlantı sıraya alınır; her bağlantı için ayrı kesit belirlenebilir ve görevler `Semaphore` ile en fazla 3 eşzamanlı işçiyle işlenir.
-- **Kalite Seçenekleri:** MP3 (`128 / 192 / 320 kbps`) ve MP4 (`360p / 480p / 720p / 1080p`).
-- **Durum Kalıcılığı:** Görev durumu `downloads/jobs.json` üzerinde atomik yazımla saklanır; sunucu yeniden başlatılsa bile tamamlanan dosyalar korunur.
-- **Chrome Eklentisi (Manifest V3):** YouTube izleme sayfalarına yerel sunucuyla konuşan kompakt MP3/MP4 + **✂ Kes** paneli ekler.
+> **Intended Use & Disclaimer:** This project was built for educational, portfolio, and personal/authorized archiving purposes. It does not bypass DRM, paywalls, or authentication gates. Users are solely responsible for complying with copyright law and platform Terms of Service.
 
 ---
 
-## Mimari ve Teknik Detaylar
+## Key Features
 
-| Katman | Teknoloji / Yaklaşım |
+- **Pre-Download Clip Trimming:**
+  - Dual-handle range slider plus flexible timestamp inputs (`1:23`, `1:02:03`, or seconds).
+  - Native HTML5 `<video>` preview backed by a local **HTTP `Range` (206 Partial Content)** streaming proxy — works reliably even when third-party iframe embeds are disabled.
+  - **⏱ From player** captures the exact current playback timestamp; **▶ Preview selection** plays only the selected range and stops automatically at the end marker.
+  - Downloads only the selected segment via `yt-dlp` `download_ranges` + FFmpeg (no full-video download required), with frame-accurate re-encoding for MP4 clips.
+- **Batch Processing with Concurrency Control:** Queue up to 10 links with independent trim ranges per item, processed concurrently up to 3 workers via `threading.Semaphore`.
+- **Quality Presets:** MP3 (`128 / 192 / 320 kbps`) and MP4 (`360p / 480p / 720p / 1080p`).
+- **Crash-Resilient Job State:** Atomic persistence to `downloads/jobs.json` recovers completed files across server restarts.
+- **Chrome Extension (Manifest V3):** Injects a compact MP3/MP4 + **✂ Trim** bar directly onto YouTube watch pages with resilient SPA navigation detection and one-click **⏱ Now** timestamp capture.
+
+---
+
+## Architecture
+
+| Layer | Stack / Design |
 | --- | --- |
 | **Backend** | Python, FastAPI, Uvicorn |
-| **Medya İşleme** | `yt-dlp` (`download_ranges` + `force_keyframes_at_cuts`), paketli FFmpeg (`imageio-ffmpeg`) |
-| **Önizleme Akışı** | `GET /api/preview` — TTL önbellekli ve HTTP `Range` destekli `StreamingResponse` |
-| **Arayüz** | Bağımlılıksız HTML / CSS / Vanilla JS |
-| **Tarayıcı Eklentisi** | Chrome Extension Manifest V3 (`service_worker` + SPA uyumlu `content_script`) |
-| **Testler** | `pytest` + FastAPI `TestClient` (50 birim ve API testi) |
+| **Media Pipeline** | `yt-dlp` (`download_ranges`, `force_keyframes_at_cuts`), bundled FFmpeg (`imageio-ffmpeg`) |
+| **Preview Proxy** | `GET /api/preview` — TTL-cached stream resolver + HTTP `Range` `StreamingResponse` |
+| **Frontend** | Zero-dependency HTML / CSS / Vanilla JS |
+| **Browser Extension** | Chrome Extension Manifest V3 (`service_worker` + SPA-aware `content_script`) |
+| **Test Suite** | `pytest` + FastAPI `TestClient` (50 unit & API tests) |
 
-### Güvenlik Tercihleri
+### Security Design
 
-- Sunucu yalnızca yerel arayüzde (`127.0.0.1`) dinler; `TrustedHostMiddleware` ile host doğrulaması yapılır.
-- Sıkı `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` ve `Permissions-Policy` başlıkları uygulanır.
-- Yalnızca `https` üzerinden resmi YouTube alan adları kabul edilir; dosya erişimlerinde dizin kaçışı (path traversal) engellenir.
-- CORS yalnızca resmi YouTube kaynaklarına ve eklenti etkileşimi için gerekli yöntemlere sınırlıdır.
+- Binds strictly to `127.0.0.1` with `TrustedHostMiddleware`.
+- Enforces strict `Content-Security-Policy` (`default-src 'self'`, `media-src 'self'`, `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`.
+- Validates all URLs against an allowlist of official HTTPS YouTube hosts and prevents path traversal when serving downloaded files.
+- Restricts CORS to official YouTube origins required by the extension.
 
 ---
 
-## Kurulum ve Çalıştırma
+## Getting Started
 
-FFmpeg ayrıca kurulmak zorunda değildir (`imageio-ffmpeg` ile otomatik gelir). İmza çözümü için sistemde bir JavaScript çalışma zamanı (**Node.js** veya **Deno**) bulunması önerilir.
+FFmpeg is bundled automatically via `imageio-ffmpeg`. A JavaScript runtime (**Node.js** or **Deno**) on `PATH` is recommended so `yt-dlp` can solve YouTube signature challenges reliably.
 
-### Tek Tıkla (Windows)
+### One-Click Launch (Windows)
 
-Klasördeki `baslat.bat` dosyasına çift tıklayın. İlk çalıştırmada `.venv` oluşturulur, bağımlılıklar kurulur ve tarayıcı `http://127.0.0.1:8000` adresinde otomatik açılır.
+Double-click `start.bat`. On first run it creates `.venv`, installs dependencies, and opens `http://127.0.0.1:8000` in Chrome.
 
-### PowerShell ile
+### PowerShell
 
 ```powershell
 .\start.ps1
 ```
 
-### Manuel
+### Manual (Cross-Platform)
 
-```powershell
+```bash
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# Activate .venv, then:
+pip install -r requirements.txt
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 ---
 
-## Chrome Eklentisi Kurulumu
+## Chrome Extension Setup
 
-1. Yerel sunucuyu başlatın (`baslat.bat` veya `.\start.ps1`).
-2. Chrome'da `chrome://extensions` adresini açın ve **Geliştirici modu**'nu etkinleştirin.
-3. **Paketlenmemiş öğe yükle**'ye tıklayıp projedeki `extension/` klasörünü seçin.
-4. Bir YouTube video sayfası açtığınızda indirme ve **✂ Kes** paneli otomatik görünür.
+1. Start the local server (`start.bat` or `.\start.ps1`).
+2. Open `chrome://extensions` in Chrome and enable **Developer mode**.
+3. Click **Load unpacked** and select the `extension/` folder.
+4. Open any YouTube video page to see the **LocalClip** MP3/MP4 + **✂ Trim** controls.
 
 ---
 
-## Test ve Güvenlik Taraması
+## Testing & Auditing
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
@@ -83,9 +84,9 @@ python -m venv .venv
 
 ---
 
-## Lisans
+## License
 
-Bu proje [MIT Lisansı](LICENSE) ile lisanslanmıştır.
+Licensed under the [MIT License](LICENSE).
 
 ---
 

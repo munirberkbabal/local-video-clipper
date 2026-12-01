@@ -28,7 +28,7 @@ MAX_BATCH_SIZE = 10
 manager = DownloadManager(BASE_DIR / "downloads")
 
 app = FastAPI(
-    title="YouTube Medya İndirici",
+    title="LocalClip — Local Video Clipper",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -37,8 +37,7 @@ app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=["127.0.0.1", "localhost", "testserver"],
 )
-# YouTube sayfalarına eklenen tarayıcı eklentisinin yerel sunucuya erişebilmesi
-# için yalnızca YouTube kaynaklarına izin verilir.
+# Allow only official YouTube origins so the browser extension can talk to localhost.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -59,7 +58,7 @@ class UrlRequest(BaseModel):
 
 
 class ClipSpec(BaseModel):
-    """İndirilecek kesit (saniye). Boş bırakılan alanlar videonun başı/sonu demektir."""
+    """Clip range in seconds. Omitted fields default to the start/end of the video."""
 
     start: float | None = Field(default=None, ge=0, le=MAX_CLIP_TIMESTAMP)
     end: float | None = Field(default=None, ge=0, le=MAX_CLIP_TIMESTAMP)
@@ -74,7 +73,7 @@ class BatchRequest(BaseModel):
     urls: list[str] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
     kind: Literal["audio", "video"]
     quality: str | None = None
-    # urls ile aynı sırada; kesilmeyecek bağlantılar için null.
+    # Parallel to urls; null entries download the full video.
     clips: list[ClipSpec | None] | None = Field(default=None, max_length=MAX_BATCH_SIZE)
 
 
@@ -89,8 +88,7 @@ async def security_headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    # Yerel tek kullanıcılı uygulama: tarayıcının eski arayüz dosyalarını
-    # önbellekten yükleyip bozuk görünmesini engelle.
+    # Local single-user app: avoid stale cached static assets in the browser.
     if request.url.path == "/" or request.url.path.startswith("/static"):
         response.headers["Cache-Control"] = "no-store, must-revalidate"
     return response
@@ -114,7 +112,7 @@ def preview_stream(
     request: Request,
     url: str = Query(min_length=10, max_length=2048),
 ) -> StreamingResponse:
-    """Kesit seçerken gömme engeline takılmadan yerel <video> oynatıcıya Range destekli akış sunar."""
+    """Proxy a Range-capable stream to the local HTML5 <video> trim preview."""
     range_header = request.headers.get("range")
 
     def open_upstream(force_refresh: bool = False):
@@ -129,7 +127,7 @@ def preview_stream(
         try:
             upstream, content_type = open_upstream(force_refresh=False)
         except HTTPError as exc:
-            # Önbellekteki YouTube bağlantısı süresi dolmuşsa bir kez yenile.
+            # Refresh cached stream URL once if it expired.
             if exc.code in (403, 410):
                 upstream, content_type = open_upstream(force_refresh=True)
             else:
@@ -138,10 +136,10 @@ def preview_stream(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except HTTPError as exc:
         if exc.code == 416:
-            raise HTTPException(status_code=416, detail="Geçersiz aralık.") from exc
-        raise HTTPException(status_code=502, detail="Önizleme akışı alınamadı.") from exc
+            raise HTTPException(status_code=416, detail="Requested range not satisfiable.") from exc
+        raise HTTPException(status_code=502, detail="Could not load preview stream.") from exc
     except URLError as exc:
-        raise HTTPException(status_code=502, detail="Önizleme akışına bağlanılamadı.") from exc
+        raise HTTPException(status_code=502, detail="Could not connect to preview stream.") from exc
 
     status_code = getattr(upstream, "status", 200)
     response_headers: dict[str, str] = {
@@ -191,16 +189,16 @@ def start_download(payload: DownloadRequest) -> dict:
 def start_batch(payload: BatchRequest) -> dict:
     clips = payload.clips or [None] * len(payload.urls)
     if len(clips) != len(payload.urls):
-        raise HTTPException(status_code=400, detail="Kesit listesi bağlantı sayısıyla eşleşmiyor.")
+        raise HTTPException(status_code=400, detail="Clip list length does not match URL count.")
 
-    # Hiçbir görev başlatılmadan önce tüm girdileri doğrula.
+    # Validate all inputs before starting any background jobs.
     for index, (url, clip) in enumerate(zip(payload.urls, clips), start=1):
         try:
             validate_youtube_url(url)
             if clip:
                 normalize_clip(clip.start, clip.end)
         except DownloadError as exc:
-            raise HTTPException(status_code=400, detail=f"{index}. bağlantı: {exc}") from exc
+            raise HTTPException(status_code=400, detail=f"Link #{index}: {exc}") from exc
 
     jobs = [
         manager.create(
@@ -219,7 +217,7 @@ def start_batch(payload: BatchRequest) -> dict:
 def job_status(job_id: str) -> dict:
     job = manager.get(job_id)
     if not job:
-        raise HTTPException(status_code=404, detail="İndirme görevi bulunamadı.")
+        raise HTTPException(status_code=404, detail="Download job not found.")
     return job.public()
 
 
@@ -227,5 +225,5 @@ def job_status(job_id: str) -> dict:
 def download_file(job_id: str) -> FileResponse:
     path = manager.file_path(job_id)
     if not path:
-        raise HTTPException(status_code=404, detail="Dosya henüz hazır değil.")
+        raise HTTPException(status_code=404, detail="File is not ready yet.")
     return FileResponse(path, filename=path.name, media_type="application/octet-stream")

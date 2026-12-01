@@ -743,7 +743,7 @@ h1 em {
 @media (max-width: 760px) {
   .shell { width: min(100% - 24px, 600px); }
   .local-pill { font-size: 0; }
-  .local-pill::after { content: "Yerel"; font-size: 12px; }
+  .local-pill::after { content: "Local"; font-size: 12px; }
   .hero { padding-top: 72px; }
   .input-row, .form-note, .actions { flex-direction: column; }
   .settings-row { flex-direction: column; align-items: flex-start; gap: 8px; }

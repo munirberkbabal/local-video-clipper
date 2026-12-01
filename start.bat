@@ -1,12 +1,12 @@
 @echo off
-title YouTube Medya Indirici Baslatici
+title LocalClip Launcher
 cd /d "%~dp0"
 
-echo Uygulama baslatiliyor...
+echo Starting LocalClip...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start.ps1"
 
 if %errorlevel% neq 0 (
     echo.
-    echo Bir hata olustu. Hata Kodu: %errorlevel%
+    echo An error occurred. Exit code: %errorlevel%
     pause
 )

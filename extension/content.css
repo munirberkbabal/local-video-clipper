@@ -58,3 +58,39 @@
   box-shadow: 0 14px 44px rgba(0, 0, 0, .55);
 }
 
+
+/* --- Kesit (klip) seçimi --- */
+.ytdl-trim-toggle { color: #f1f1f1; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .2); }
+.ytdl-trim-toggle.ytdl-open { border-color: #d5ff58; }
+.ytdl-trim-toggle.ytdl-active { color: #111; background: #d5ff58; border-color: transparent; }
+
+.ytdl-trim {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, .1);
+}
+
+.ytdl-trim.ytdl-hidden { display: none; }
+.ytdl-trim-label { font-size: 12px; opacity: .8; }
+
+.ytdl-time {
+  width: 78px;
+  padding: 6px 8px;
+  color: #f1f1f1;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 8px;
+  outline: none;
+  background: rgba(0, 0, 0, .45);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ytdl-time:focus { border-color: #d5ff58; }
+.ytdl-time.ytdl-invalid { border-color: #ff8a80; }
+.ytdl-now { padding: 6px 10px; color: #f1f1f1; background: rgba(255, 255, 255, .1); }
+.ytdl-trim-summary { font-size: 12px; color: #d5ff58; font-variant-numeric: tabular-nums; }
+.ytdl-trim-summary.error { color: #ff8a80; }

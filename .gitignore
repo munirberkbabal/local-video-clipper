@@ -4,3 +4,7 @@ __pycache__/
 *.py[cod]
 downloads/*
 !downloads/.gitkeep
+cookies.txt
+.env
+.DS_Store
+Thumbs.db

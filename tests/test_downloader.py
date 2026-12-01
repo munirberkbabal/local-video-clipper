@@ -180,7 +180,7 @@ def test_batch_accepts_up_to_ten(monkeypatch):
 
     created = []
 
-    def fake_create(url, kind, quality=None):
+    def fake_create(url, kind, quality=None, start=None, end=None):
         job = Job(id=f"job{len(created)}", kind=kind, quality=quality or "")
         created.append((url, kind, quality))
         return job
@@ -233,3 +233,248 @@ def test_api_rejects_non_youtube_url():
     assert response.status_code == 400
     assert "YouTube" in response.json()["detail"]
 
+
+
+# --- Kesit (klip) indirme ----------------------------------------------------
+
+
+def test_normalize_clip_without_range_is_full_video():
+    from app.downloader import normalize_clip
+
+    assert normalize_clip(None, None) == (None, None)
+    assert normalize_clip(0, None) == (None, None)
+    assert normalize_clip("", "") == (None, None)
+
+
+def test_normalize_clip_valid_ranges():
+    from app.downloader import normalize_clip
+
+    assert normalize_clip(12, 30) == (12.0, 30.0)
+    assert normalize_clip(None, 30) == (0.0, 30.0)
+    assert normalize_clip(45.5, None) == (45.5, None)
+    assert normalize_clip("1.25", "3") == (1.25, 3.0)
+
+
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        (10, 10),  # sıfır uzunluk
+        (10, 10.5),  # 1 saniyeden kısa
+        (30, 10),  # bitiş başlangıçtan önce
+        (-1, 10),
+        (0, -5),
+        ("abc", 10),
+        (True, 10),
+        (float("nan"), 10),
+        (0, 10**9),
+    ],
+)
+def test_normalize_clip_rejects_invalid_ranges(start, end):
+    from app.downloader import normalize_clip
+
+    with pytest.raises(DownloadError):
+        normalize_clip(start, end)
+
+
+def test_format_clip_label_is_filename_safe():
+    from app.downloader import format_clip_label
+
+    assert format_clip_label(0) == "0s"
+    assert format_clip_label(5) == "5s"
+    assert format_clip_label(11.5) == "11.5s"
+    assert format_clip_label(65) == "1m05s"
+    assert format_clip_label(3723) == "1h02m03s"
+    assert format_clip_label(65.5) == "1m05.5s"
+    for label in ("0s", format_clip_label(3723.4)):
+        assert not set(label) & set('<>:"/\\|?*')
+
+
+def test_clip_range_yields_section_and_checks_duration():
+    from app.downloader import ClipRange
+
+    assert list(ClipRange(5, 12)({"duration": 60}, None)) == [{"start_time": 5, "end_time": 12}]
+    assert list(ClipRange(5, None)({"duration": 60}, None)) == [
+        {"start_time": 5, "end_time": float("inf")}
+    ]
+    with pytest.raises(DownloadError):
+        list(ClipRange(90, None)({"duration": 60}, None))
+
+
+def test_clip_job_options_use_download_ranges(tmp_path: Path):
+    from app.downloader import ClipRange
+
+    manager = DownloadManager(tmp_path)
+    video = Job(id="v", kind="video", quality="720", start=5.0, end=65.0)
+    options = manager._options(video, tmp_path)
+    assert isinstance(options["download_ranges"], ClipRange)
+    assert options["force_keyframes_at_cuts"] is True
+    assert "(kesit 5s-1m05s)" in options["outtmpl"]
+
+    audio = Job(id="a", kind="audio", quality="192", start=0.0, end=30.0)
+    audio_options = manager._options(audio, tmp_path)
+    assert isinstance(audio_options["download_ranges"], ClipRange)
+    assert "force_keyframes_at_cuts" not in audio_options
+    assert "(kesit 0s-30s)" in audio_options["outtmpl"]
+
+    full = Job(id="f", kind="video", quality="720")
+    full_options = manager._options(full, tmp_path)
+    assert "download_ranges" not in full_options
+    assert "kesit" not in full_options["outtmpl"]
+
+
+def test_clip_fields_survive_restart(tmp_path: Path):
+    manager = DownloadManager(tmp_path)
+    folder = tmp_path / "clip1"
+    folder.mkdir()
+    (folder / "song (kesit 5s-10s).mp3").write_bytes(b"audio")
+    manager._jobs["clip1"] = Job(id="clip1", kind="audio", start=5.0, end=10.0)
+    manager._update("clip1", status="complete", progress=100.0, filename="song (kesit 5s-10s).mp3")
+
+    job = DownloadManager(tmp_path).get("clip1")
+    assert job is not None
+    assert (job.start, job.end, job.is_clip) == (5.0, 10.0, True)
+    assert job.public()["is_clip"] is True
+
+
+def test_download_endpoint_passes_clip(monkeypatch):
+    import app.main as main
+
+    calls = []
+
+    def fake_create(url, kind, quality=None, start=None, end=None):
+        calls.append((url, kind, quality, start, end))
+        return Job(id="job", kind=kind, start=start, end=end)
+
+    monkeypatch.setattr(main.manager, "create", fake_create)
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/download",
+        json={"url": "https://youtu.be/abc", "kind": "video", "quality": "720", "start": 12, "end": 30.5},
+    )
+    assert response.status_code == 202
+    assert calls == [("https://youtu.be/abc", "video", "720", 12, 30.5)]
+    assert response.json()["is_clip"] is True
+
+
+def test_download_endpoint_rejects_bad_clip():
+    client = TestClient(app)
+    response = client.post(
+        "/api/download",
+        json={"url": "https://youtu.be/abc", "kind": "audio", "start": 30, "end": 10},
+    )
+    assert response.status_code == 400
+    assert "Bitiş" in response.json()["detail"]
+
+
+def test_batch_passes_clips_in_order(monkeypatch):
+    import app.main as main
+
+    calls = []
+
+    def fake_create(url, kind, quality=None, start=None, end=None):
+        calls.append((url, start, end))
+        return Job(id=f"job{len(calls)}", kind=kind)
+
+    monkeypatch.setattr(main.manager, "create", fake_create)
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/batch",
+        json={
+            "urls": ["https://youtu.be/a", "https://youtu.be/b"],
+            "kind": "audio",
+            "clips": [{"start": 5, "end": 20}, None],
+        },
+    )
+    assert response.status_code == 202
+    assert calls == [("https://youtu.be/a", 5, 20), ("https://youtu.be/b", None, None)]
+
+
+def test_batch_rejects_mismatched_or_invalid_clips(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main.manager, "create", lambda *args, **kwargs: pytest.fail("başlatılmamalı"))
+    client = TestClient(main.app)
+    mismatched = client.post(
+        "/api/batch",
+        json={"urls": ["https://youtu.be/a", "https://youtu.be/b"], "kind": "audio", "clips": [None]},
+    )
+    assert mismatched.status_code == 400
+
+    invalid = client.post(
+        "/api/batch",
+        json={
+            "urls": ["https://youtu.be/a", "https://youtu.be/b"],
+            "kind": "audio",
+            "clips": [None, {"start": 50, "end": 50.2}],
+        },
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["detail"].startswith("2. bağlantı")
+
+
+def test_csp_allows_self_media_preview():
+    client = TestClient(app)
+    response = client.get("/")
+    csp = response.headers["content-security-policy"]
+    assert "media-src 'self'" in csp
+    assert "frame-ancestors 'none'" in csp
+
+
+def test_preview_rejects_non_youtube_url():
+    client = TestClient(app)
+    response = client.get("/api/preview", params={"url": "https://example.com/video"})
+    assert response.status_code == 400
+    assert "YouTube" in response.json()["detail"]
+
+
+def test_preview_streams_partial_range(monkeypatch):
+    import io
+
+    import app.main as main
+
+    monkeypatch.setattr(
+        main,
+        "get_preview_stream",
+        lambda url, force_refresh=False: {
+            "url": "https://googlevideo.example/video",
+            "headers": {"User-Agent": "test"},
+            "content_type": "video/mp4",
+        },
+    )
+
+    class FakeUpstream:
+        status = 206
+        headers = {
+            "Content-Type": "video/mp4",
+            "Content-Length": "4",
+            "Content-Range": "bytes 0-3/10",
+        }
+
+        def __init__(self):
+            self._buf = io.BytesIO(b"moov")
+            self.closed = False
+
+        def read(self, size=-1):
+            return self._buf.read(size)
+
+        def close(self):
+            self.closed = True
+
+    seen_ranges = []
+
+    def fake_urlopen(req, timeout=20):
+        seen_ranges.append(req.get_header("Range"))
+        return FakeUpstream()
+
+    monkeypatch.setattr(main, "urlopen", fake_urlopen)
+    client = TestClient(main.app)
+    response = client.get(
+        "/api/preview",
+        params={"url": "https://youtu.be/abc"},
+        headers={"Range": "bytes=0-3"},
+    )
+    assert response.status_code == 206
+    assert response.content == b"moov"
+    assert response.headers["accept-ranges"] == "bytes"
+    assert response.headers["content-range"] == "bytes 0-3/10"
+    assert seen_ranges == ["bytes=0-3"]

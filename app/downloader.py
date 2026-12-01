@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import threading
+import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ from urllib.parse import urlparse
 
 import imageio_ffmpeg
 import yt_dlp
+from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 
 DownloadKind = Literal["audio", "video"]
 
@@ -82,6 +84,80 @@ def normalize_quality(kind: DownloadKind, quality: str | None) -> str:
 
 class DownloadError(RuntimeError):
     pass
+
+
+# --- Kesit (klip) indirme ----------------------------------------------------
+# Kullanıcı videonun yalnızca bir bölümünü indirmek isteyebilir. Başlangıç ve
+# bitiş saniye cinsinden tutulur; yt-dlp bu aralığı FFmpeg ile doğrudan
+# YouTube'dan keserek indirir (tüm video indirilmez).
+
+MIN_CLIP_SECONDS = 1.0
+MAX_CLIP_TIMESTAMP = 24 * 3600.0
+
+
+def normalize_clip(start: Any, end: Any) -> tuple[float | None, float | None]:
+    """Kesit aralığını doğrular ve (başlangıç, bitiş) olarak döndürür.
+
+    Kesit yoksa (None, None) döner. Bitiş None ise videonun sonuna kadar
+    indirilir.
+    """
+
+    def to_seconds(value: Any, label: str) -> float | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            raise DownloadError(f"Geçersiz {label} zamanı.")
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError) as exc:
+            raise DownloadError(f"Geçersiz {label} zamanı.") from exc
+        if seconds != seconds or seconds < 0 or seconds > MAX_CLIP_TIMESTAMP:
+            raise DownloadError(f"Geçersiz {label} zamanı.")
+        return round(seconds, 3)
+
+    start_value = to_seconds(start, "başlangıç") or 0.0
+    end_value = to_seconds(end, "bitiş")
+
+    if end_value is not None and end_value - start_value < MIN_CLIP_SECONDS:
+        raise DownloadError("Bitiş zamanı, başlangıçtan en az 1 saniye sonra olmalı.")
+    if start_value == 0 and end_value is None:
+        return None, None
+    return start_value, end_value
+
+
+def format_clip_label(seconds: float) -> str:
+    """Dosya adında kullanılacak, Windows'ta geçerli zaman etiketi (ör. 1m05s)."""
+    total = round(seconds, 1)
+    whole = int(total)
+    fraction = round(total - whole, 1)
+    hours, remainder = divmod(whole, 3600)
+    minutes, secs = divmod(remainder, 60)
+    sec_text = f"{secs + fraction:04.1f}" if fraction else f"{secs:02d}"
+    if hours:
+        return f"{hours}h{minutes:02d}m{sec_text}s"
+    if minutes:
+        return f"{minutes}m{sec_text}s"
+    return f"{secs + fraction:g}s"
+
+
+class ClipRange:
+    """yt-dlp ``download_ranges`` geri çağrısı: tek bir zaman aralığı üretir."""
+
+    def __init__(self, start: float, end: float | None):
+        self.start = start
+        self.end = end
+
+    def __call__(self, info_dict: dict[str, Any], ydl: Any):
+        duration = info_dict.get("duration")
+        if isinstance(duration, (int, float)) and duration > 0 and self.start >= duration:
+            raise DownloadError(
+                f"Başlangıç zamanı ({_format_duration(self.start)}) video süresini "
+                f"({_format_duration(duration)}) aşıyor."
+            )
+        yield {
+            "start_time": self.start,
+            "end_time": self.end if self.end is not None else float("inf"),
+        }
 
 
 def validate_youtube_url(url: str) -> str:
@@ -158,6 +234,85 @@ def get_video_info(url: str) -> dict[str, Any]:
     }
 
 
+# Önizleme akışı önbelleği: HTML5 <video> tarayıcıda sarma (Range) istekleri
+# gönderdiğinde her seferinde yt-dlp çalıştırmamak için çözülen URL kısa süre saklanır.
+PREVIEW_CACHE_TTL = 15 * 60
+PREVIEW_CACHE_MAX = 40
+_preview_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_preview_lock = threading.Lock()
+
+
+def get_preview_stream(url: str, *, force_refresh: bool = False) -> dict[str, Any]:
+    """Kesit önizlemesi için düşük çözünürlüklü tek parça (ses+görüntü) akış URL'sini çözer."""
+    safe_url = validate_youtube_url(url)
+    now = time.monotonic()
+
+    if not force_refresh:
+        with _preview_lock:
+            cached = _preview_cache.get(safe_url)
+            if cached and cached[0] > now:
+                return cached[1]
+
+    options: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "skip_download": True,
+        "socket_timeout": 20,
+        # Format 18 (360p MP4, ses+görüntü) tarayıcıda doğrudan ve hızlı sarılır.
+        "format": (
+            "18/best[height<=480][ext=mp4][acodec!=none][vcodec!=none]/"
+            "best[ext=mp4][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]"
+        ),
+    }
+    apply_js_runtimes(options)
+    apply_player_clients(options)
+
+    cookies_path = PROJECT_ROOT / "cookies.txt"
+    if cookies_path.is_file():
+        options["cookiefile"] = str(cookies_path)
+
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(safe_url, download=False)
+    except yt_dlp.utils.DownloadError as exc:
+        raise DownloadError(f"Önizleme akışı alınamadı: {_clean_error_message(exc)}") from exc
+
+    if not info:
+        raise DownloadError("Önizleme akışı bulunamadı.")
+
+    if info.get("_type") == "playlist":
+        entries = list(info.get("entries", []))
+        if entries and entries[0]:
+            info = entries[0]
+        else:
+            raise DownloadError("Oynatma listesi boş veya önizleme alınamadı.")
+
+    stream_url = info.get("url")
+    if not stream_url:
+        raise DownloadError("Bu video için doğrudan önizleme akışı bulunamadı.")
+
+    ext = str(info.get("ext") or "mp4").lower()
+    content_type = "video/webm" if ext == "webm" else "video/mp4"
+    result = {
+        "url": str(stream_url),
+        "headers": dict(info.get("http_headers") or {}),
+        "content_type": content_type,
+    }
+
+    with _preview_lock:
+        if len(_preview_cache) >= PREVIEW_CACHE_MAX:
+            expired = [key for key, (exp, _) in _preview_cache.items() if exp <= now]
+            for key in expired:
+                _preview_cache.pop(key, None)
+            if len(_preview_cache) >= PREVIEW_CACHE_MAX:
+                oldest = min(_preview_cache, key=lambda key: _preview_cache[key][0])
+                _preview_cache.pop(oldest, None)
+        _preview_cache[safe_url] = (now + PREVIEW_CACHE_TTL, result)
+
+    return result
+
+
 @dataclass
 class Job:
     id: str
@@ -172,9 +327,17 @@ class Job:
     total_bytes: int = 0
     speed: float | None = None
     eta: int | None = None
+    start: float | None = None
+    end: float | None = None
+
+    @property
+    def is_clip(self) -> bool:
+        return self.start is not None or self.end is not None
 
     def public(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["is_clip"] = self.is_clip
+        return data
 
 
 class DownloadManager:
@@ -187,12 +350,26 @@ class DownloadManager:
         self._state_file = self.download_root / "jobs.json"
         self._load_jobs()
 
-    def create(self, url: str, kind: DownloadKind, quality: str | None = None) -> Job:
+    def create(
+        self,
+        url: str,
+        kind: DownloadKind,
+        quality: str | None = None,
+        start: float | None = None,
+        end: float | None = None,
+    ) -> Job:
         safe_url = validate_youtube_url(url)
         if kind not in ("audio", "video"):
             raise DownloadError("Geçersiz indirme biçimi.")
+        clip_start, clip_end = normalize_clip(start, end)
 
-        job = Job(id=uuid.uuid4().hex, kind=kind, quality=normalize_quality(kind, quality))
+        job = Job(
+            id=uuid.uuid4().hex,
+            kind=kind,
+            quality=normalize_quality(kind, quality),
+            start=clip_start,
+            end=clip_end,
+        )
         with self._lock:
             self._jobs[job.id] = job
         self._persist()
@@ -311,6 +488,13 @@ class DownloadManager:
             self._update(job_id, status="processing", progress=99.0)
 
     def _options(self, job: Job, target_dir: Path) -> dict[str, Any]:
+        # Başlığı 120 karakterle sınırla ki [id] ve (kesit ...) eki kesilmesin.
+        name_template = "%(title).120s [%(id)s]"
+        if job.is_clip:
+            start = job.start or 0.0
+            end_label = format_clip_label(job.end) if job.end is not None else "son"
+            name_template += f" (kesit {format_clip_label(start)}-{end_label})"
+
         options: dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
@@ -320,7 +504,8 @@ class DownloadManager:
             "fragment_retries": 3,
             "windowsfilenames": True,
             "trim_file_name": 180,
-            "outtmpl": str(target_dir / "%(title)s [%(id)s].%(ext)s"),
+            "paths": {"home": str(target_dir)},
+            "outtmpl": f"{name_template}.%(ext)s",
             "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
             "progress_hooks": [lambda data: self._progress_hook(job.id, data)],
         }
@@ -330,6 +515,17 @@ class DownloadManager:
         cookies_path = PROJECT_ROOT / "cookies.txt"
         if cookies_path.is_file():
             options["cookiefile"] = str(cookies_path)
+
+        if job.is_clip:
+            # Yalnızca seçilen aralık FFmpeg ile indirilir.
+            options["download_ranges"] = ClipRange(job.start or 0.0, job.end)
+            if job.kind == "video":
+                # Videoda anahtar kare sınırlarına takılmadan tam noktadan kesmek
+                # için kesit yeniden kodlanır. Hız için hızlı ön ayar kullanılır.
+                options["force_keyframes_at_cuts"] = True
+                options["external_downloader_args"] = {
+                    "ffmpeg_o": ["-preset", "veryfast", "-crf", "20", "-movflags", "+faststart"],
+                }
 
         if job.kind == "audio":
             audio_quality = job.quality or DEFAULT_AUDIO_QUALITY
@@ -368,6 +564,11 @@ class DownloadManager:
         try:
             with self._semaphore:
                 self._update(job_id, status="downloading")
+                # yt-dlp, kesit indirmede FFmpeg'in varlığını ffmpeg_location
+                # seçeneğine değil bu bağlam değişkenine bakarak denetler
+                # (komut satırı aracı da aynısını yapar). Paketli FFmpeg'i
+                # bu iş parçacığı için tanıt.
+                FFmpegPostProcessor._ffmpeg_location.set(imageio_ffmpeg.get_ffmpeg_exe())
                 with yt_dlp.YoutubeDL(self._options(job, target_dir)) as ydl:
                     info = ydl.extract_info(url, download=True)
 
